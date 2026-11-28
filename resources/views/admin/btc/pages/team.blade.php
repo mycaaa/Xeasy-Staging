@@ -7,23 +7,28 @@
 @endphp
 <style>
     .btc-small td, .btc-small th { font-size: .78rem; }
-    .btc-scope a { border: 1px solid var(--btc-line); color: var(--btc-ink-2); border-radius: 8px; padding: 5px 12px; font-size: .76rem; font-weight: 600; text-decoration: none; background: #fff; }
-    .btc-scope a.on { background: var(--btc-ink); border-color: var(--btc-ink); color: #fff; }
-    .btc-scope a:not(.on):hover { background: var(--btc-wash); color: var(--btc-brand); }
     td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 </style>
 <div class="page-content"><div class="container-fluid xe-screen btc-ui">
     @include('admin.btc.pages._nav', ['title' => 'My Team BTC', 'icon' => 'ri-team-line',
         'sub' => ($mgrName ? $mgrName.' · ' : '').'BTC requests of the people who report to you, with stage and who each is waiting for - latest first'])
 
-    <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
-        <div class="btc-scope d-flex gap-2" role="group" aria-label="Team">
-            <a href="{{ $q(['scope' => 'direct', 'member' => null]) }}" class="{{ $scope === 'direct' ? 'on' : '' }}" aria-current="{{ $scope === 'direct' ? 'true' : 'false' }}"><i class="ri-user-follow-line"></i> Direct reports</a>
-            <a href="{{ $q(['scope' => 'all', 'member' => null]) }}" class="{{ $scope === 'all' ? 'on' : '' }}" aria-current="{{ $scope === 'all' ? 'true' : 'false' }}"><i class="ri-organization-chart"></i> All levels below</a>
+    {{-- BTC-TEAM-UI-01 (28 Nov 2026): one toolbar - who is in the view (segmented), how many, and (admin) whose team --}}
+    <div class="btc-teambar">
+        <div class="btc-seg" role="group" aria-label="Team in this view">
+            <a href="{{ $q(['scope' => 'direct', 'member' => null]) }}" class="{{ $scope === 'direct' ? 'on' : '' }}" aria-current="{{ $scope === 'direct' ? 'page' : 'false' }}"><i class="ri-user-follow-line"></i>Direct reports</a>
+            <a href="{{ $q(['scope' => 'all', 'member' => null]) }}" class="{{ $scope === 'all' ? 'on' : '' }}" aria-current="{{ $scope === 'all' ? 'page' : 'false' }}"><i class="ri-organization-chart"></i>All levels below</a>
         </div>
-        <span class="small text-muted">{{ $teamSize }} people in this view · {{ $withCases }} with BTC requests</span>
+        <div class="btc-teambar-stats">
+            <span class="btc-stat"><b>{{ number_format($teamSize) }}</b> {{ $teamSize === 1 ? 'person' : 'people' }} in this view</span>
+            <span class="btc-stat {{ $withCases ? 'btc-stat--on' : '' }}"><b>{{ number_format($withCases) }}</b> with BTC requests</span>
+        </div>
         @if ($isAdmin)
-            <form method="get" class="d-flex gap-1 ms-auto"><input type="hidden" name="scope" value="{{ $scope }}"><input type="number" name="mgr" value="{{ $mgr }}" class="form-control form-control-sm" style="width:120px" aria-label="Manager employee ID" title="Manager employee ID (admin)"><button class="xe-btn xe-btn-blue">Show</button></form>
+            <form method="get" class="btc-teambar-mgr" role="search" aria-label="View another manager's team">
+                <input type="hidden" name="scope" value="{{ $scope }}">
+                <label for="btcMgr">Manager (employee ID)</label>
+                <div class="btc-inline"><input type="number" id="btcMgr" name="mgr" value="{{ $mgr }}" class="form-control form-control-sm"><button class="xe-btn xe-btn-blue">Show</button></div>
+            </form>
         @endif
     </div>
 
@@ -36,7 +41,7 @@
             ['Paid', '₹'.$inr($kpi['paid']), 'to vendors'],
             ['Advance balance', '₹'.$inr($kpi['adv_balance']), 'held by vendors'],
         ] as [$l, $v, $s])
-            <div class="col-6 col-md-4 col-xl-2"><div class="btc-kpi"><div class="l">{{ $l }}</div><div class="v">{{ $v }}</div><div class="l">{{ $s }}</div></div></div>
+            <div class="col-6 col-md-4 col-xl-2"><div class="btc-kpi btc-kpi--sm"><div class="l">{{ $l }}</div><div class="v">{{ $v }}</div><div class="l">{{ $s }}</div></div></div>
         @endforeach
     </div>
 

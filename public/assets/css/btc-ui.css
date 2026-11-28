@@ -248,3 +248,34 @@
 .btc-req-table thead th { text-align: center !important; border-right: 1px solid #d3e1ee; }
 .btc-req-table td { border-right: 1px solid var(--btc-line-2); }
 .btc-req-table { border: 1px solid var(--btc-line); }
+
+/* ---------- BTC-TOP-01 / BTC-TEAM-UI-01 (28 Nov 2026): title-line actions; My Team toolbar; equal control heights ---------- */
+.btc-ui .xe-topbar { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.btc-ui .btc-top-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.btc-ui .btc-top-actions:empty { display: none; }
+.btc-ui .btc-nav-new { height: 34px; display: inline-flex; align-items: center; gap: 6px; padding: 0 14px; white-space: nowrap; }
+.btc-teambar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 8px 10px; margin-bottom: 14px;
+    background: var(--btc-paper, #fff); border: 1px solid var(--btc-line); border-radius: 12px; }
+.btc-seg { display: inline-flex; padding: 3px; gap: 3px; background: var(--btc-wash); border: 1px solid var(--btc-line-2); border-radius: 10px; }
+.btc-seg a { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 14px; border-radius: 8px; font-size: .78rem; font-weight: 600;
+    color: var(--btc-ink-2); text-decoration: none; white-space: nowrap; transition: background-color .12s ease, color .12s ease; }
+.btc-seg a i { font-size: .95rem; color: var(--btc-mute); }
+.btc-seg a:hover { color: var(--btc-brand); background: rgba(255, 255, 255, .6); }
+.btc-seg a.on { background: #fff; color: var(--btc-ink); box-shadow: 0 1px 3px rgba(19, 41, 61, .16); }
+.btc-seg a.on i { color: var(--btc-brand); }
+.btc-seg a:focus-visible { outline: 2px solid var(--btc-brand); outline-offset: 1px; }
+.btc-teambar-stats { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.btc-stat { display: inline-flex; align-items: center; gap: 5px; height: 30px; padding: 0 12px; border-radius: 999px; font-size: .76rem; color: var(--btc-ink-2);
+    background: var(--btc-wash); border: 1px solid var(--btc-line-2); white-space: nowrap; }
+.btc-stat b { font-variant-numeric: tabular-nums; color: var(--btc-ink); }
+.btc-stat--on { background: #e8f3ec; border-color: #cfe6d7; }
+.btc-teambar-mgr { display: flex; align-items: center; gap: 8px; margin: 0 0 0 auto; }
+.btc-teambar-mgr label { font-size: .72rem; font-weight: 600; color: var(--btc-mute); margin: 0; white-space: nowrap; }
+.btc-inline { display: inline-flex; }
+.btc-inline .form-control { width: 110px; height: 32px; border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.btc-inline .xe-btn { height: 32px; border-top-left-radius: 0; border-bottom-left-radius: 0; }
+.btc-ui .btc-kpi--sm { padding: 10px 12px 10px 14px; }
+.btc-ui .btc-kpi--sm .v { font-size: 1.25rem; line-height: 1.2; margin: 2px 0; font-variant-numeric: tabular-nums; }
+.btc-ui .btc-kpi--sm .l { font-size: .72rem; }
+@media (max-width: 767px) { .btc-teambar-mgr { margin-left: 0; } .btc-ui .btc-top-actions { margin-left: 0; } }
+@media (prefers-reduced-motion: reduce) { .btc-seg a { transition: none; } }

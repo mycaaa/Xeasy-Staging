@@ -43,14 +43,20 @@
         }
     }
 @endphp
-<link rel="stylesheet" href="{{ asset('assets/css/btc-ui.css') }}?v=20261128b">
+<link rel="stylesheet" href="{{ asset('assets/css/btc-ui.css') }}?v=20261128c">
 <script src="{{ asset('assets/js/btc-grid.js') }}?v=20261128b" defer></script>{{-- BTC-GRID-02: sort / rows per page --}}
 <div class="xe-topbar">
     <div>
         <h1 class="xe-title"><i class="{{ $icon ?? 'ri-bill-line' }}"></i>{{ $title }}</h1>
         @isset($sub)<div class="xe-sub">{{ $sub }}</div>@endisset
     </div>
-    @isset($actionsView)<div class="xe-actions">@include($actionsView)</div>@endisset
+    {{-- BTC-TOP-01 (28 Nov 2026): the page's actions and "New BTC Requirement" sit on the title line, right-aligned --}}
+    <div class="xe-actions btc-top-actions">
+        @isset($actionsView)@include($actionsView)@endisset
+        @unless (request()->routeIs('btc.index'))   {{-- the BTC Request page has its own "New BTC case" button --}}
+            <a href="{{ route('btc.index') }}#new" class="xe-btn xe-btn-main btc-nav-new"><i class="ri-add-line"></i>New BTC Requirement</a>
+        @endunless
+    </div>
 </div>
 <nav class="btc-nav" aria-label="BTC pages">
     @foreach ($groups as $gName => $pages)
@@ -80,9 +86,6 @@
             </div>
         @endif
     @endforeach
-    @unless (request()->routeIs('btc.index'))   {{-- the BTC Request page has its own "New BTC case" button --}}
-    <a href="{{ route('btc.index') }}#new" class="xe-btn xe-btn-main btc-nav-new"><i class="ri-add-line"></i>New BTC Requirement</a>
-    @endunless
 </nav>
 @if (session('success'))<div class="alert alert-success py-2 small">{{ session('success') }}</div>@endif
 @if (session('error'))<div class="alert alert-danger py-2 small">{{ session('error') }}</div>@endif
