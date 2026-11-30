@@ -17,6 +17,9 @@ use Illuminate\Support\Facades\DB;
  */
 class ClaimSubmissionValidator
 {
+    /** Tracker #17: the DOS proof message (the web form's JS uses the same words). */
+    public const DOS_PROOF_MESSAGE = 'DA Outstation (DOS) claim: please upload the night-halt proof (hotel bill or halt certificate) before submitting.';
+
     /** UploadSequence code for an online payment receipt (head-wise files use 101-109). */
     public const RECEIPT_UPLOAD_SEQUENCE = 110;
 
@@ -123,7 +126,7 @@ class ClaimSubmissionValidator
             return [];
         }
 
-        return ['DA Outstation (DOS) claim: please upload the night-halt proof (hotel bill or halt certificate) before submitting.'];
+        return [self::DOS_PROOF_MESSAGE];
     }
 
     /**

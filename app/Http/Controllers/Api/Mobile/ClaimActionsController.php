@@ -13,6 +13,9 @@ use App\Services\ClaimFiles\ClaimFileException;
 
 class ClaimActionsController extends BaseMobileController
 {
+    /** DA-DOS-IMG-01: shown when the app sent a DOS claim with no proof at all. */
+    public const DOS_NO_UPLOAD_HINT = 'If this screen has no option to attach it, submit this DA claim on the Xeasy website (My Claims > DA - Daily Allow.) until your app is updated.';
+
     /**
      * Update DA (Daily Allowance) claim.
      * Replicates: claim.php?value=DA_Update
@@ -40,6 +43,12 @@ class ClaimActionsController extends BaseMobileController
         // Tracker #17: DOS needs a proof attachment (same rule as the web DA form).
         $ruleError = ClaimSubmissionValidator::first(app(ClaimSubmissionValidator::class)->validateDaRequest($request));
         if ($ruleError !== null) {
+            // DA-DOS-IMG-01 (testing point 50): app builds up to 1.10.1 show the upload on the DA
+            // screen for DA Outside HQ only for VVNR grade V4, so others cannot attach the proof.
+            // Until the new app is installed, tell them where they can submit it.
+            if ($ruleError === ClaimSubmissionValidator::DOS_PROOF_MESSAGE && ! $request->hasFile('upload_img') && $img1Offline === '') {
+                $ruleError .= ' '.self::DOS_NO_UPLOAD_HINT;
+            }
             return $this->error($ruleError);
         }
 
