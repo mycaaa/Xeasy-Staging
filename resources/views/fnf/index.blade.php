@@ -209,6 +209,11 @@
                         <td class="sticky-col"><span class="fw-semibold">{{ $r['e']->EmpCode }}</span> {{ $r['e']->name }}<div class="small text-muted">{{ $r['e']->department_name }}{{ $r['e']->location ? ' · '.$r['e']->location : '' }}@if ($r['e']->resigned) · resigned {{ $dmy($r['e']->resigned) }}@endif</div></td>
                         <td class="text-nowrap">{{ $dmy($r['e']->lwd) }}</td>
                         <td class="text-nowrap small">{{ $r['e']->hr_clear_date ? $dmy($r['e']->hr_clear_date) : 'Done' }}</td>
+                        @if (! empty($w['ess']))
+                            <td colspan="6" class="small text-muted">Cleared by Accounts in ESS (no F&amp;F working in Xeasy)</td>
+                            <td><span class="fnf-st fnf-st-green">Finance clearance done</span></td>
+                            @if ($preReady)<td></td>@endif<td></td>
+                        @else
                         <td class="fnf-num">{{ $inr($w['ledger_balance']) }}</td>
                         <td class="fnf-num">{{ $inr($w['hold_amount']) }}</td>
                         <td class="fnf-num">{{ $inr($w['expense_current'] + $w['expense_previous'] + $w['expense_other']) }}@if ($w['waiting'] > 0)<div class="small text-warning">{{ $inr($w['waiting']) }} awaiting hard copy</div>@endif</td>
@@ -218,6 +223,7 @@
                         <td><span class="fnf-st {{ $stTone[$r['fstatus']] ?? 'fnf-st-grey' }}">{{ $statuses[$r['fstatus']] ?? $r['fstatus'] }}</span>@if ($r['fstatus'] === 'cleared' && !empty($r['s']->cleared_at))<div class="small text-muted">{{ $dmy($r['s']->cleared_at) }}</div>@endif</td>
                         @if ($preReady)<td class="small">{{ $r['exec'] ?? '-' }}</td>@endif
                         <td><button type="button" class="xe-btn xe-btn-plain" data-fnf="{{ $r['e']->EmployeeID }}">Working</button></td>
+                        @endif
                     </tr>
                 @empty
                     <tr><td colspan="12" class="text-center text-muted py-4">{{ $anyFilter ? 'No employee matches these filters.' : ($tab === 'pending' ? 'No employee is waiting for Finance clearance.' : 'No Finance clearance done yet.') }}</td></tr>

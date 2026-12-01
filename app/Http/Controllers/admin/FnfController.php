@@ -312,7 +312,8 @@ class FnfController extends Controller
         $conn = DatabaseSwitcher::getExpenseConnection($companyId) ?: 'expense';
         $prev = session('expense_connection');
         session(['expense_connection' => $conn]);
-        $ledger = $emps->isEmpty() ? [] : app(\App\Http\Controllers\ExpensePaymentController::class)->computeBatchEmployeeLedgerBalances($emps->pluck('EmployeeID')->map(fn ($x) => (int) $x)->all());
+        $needLedger = $emps->reject(fn ($e) => (($e->Acc_NOC ?? '') === 'Y') && ! (($ss = $saved->get((int) $e->EmployeeID)) && $ss->status === 'cleared'))->pluck('EmployeeID')->map(fn ($x) => (int) $x)->all();
+        $ledger = ! $needLedger ? [] : app(\App\Http\Controllers\ExpensePaymentController::class)->computeBatchEmployeeLedgerBalances($needLedger);
         session(['expense_connection' => $prev]);
 
         $execs = $preReady ? $this->executives() : [];
@@ -322,6 +323,10 @@ class FnfController extends Controller
             $s = $saved->get((int) $e->EmployeeID);
             if ($s && $s->status === 'cleared' && $s->working_json) {   // frozen at clearance
                 $w = json_decode($s->working_json, true);
+            } elseif (! ($s && $s->status === 'cleared') && (($e->Acc_NOC ?? '') === 'Y')) {
+                // cleared by Accounts in ESS (old system), no working in Xeasy: nothing to work out (fast list of old exits)
+                $w = ['ledger_balance' => 0, 'hold_amount' => 0, 'hold' => [], 'expense_current' => 0, 'expense_previous' => 0, 'expense_other' => 0,
+                    'expense_total' => 0, 'months' => [], 'waiting' => 0, 'excluded' => 0, 'lwd' => $e->lwd, 'hard_copy_until' => null, 'ess' => true];
             } else {
                 try {
                     $w = FnfCalculator::forEmployee($e, (float) ($ledger[(int) $e->EmployeeID]['total_balance'] ?? 0));
