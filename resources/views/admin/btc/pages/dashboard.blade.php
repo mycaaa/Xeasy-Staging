@@ -136,7 +136,7 @@
             <section class="xe-section">
                 <div class="xe-section-hdr"><span class="xe-section-title"><i class="ri-flow-chart"></i>Stage-wise pending work</span><span class="small text-muted ms-auto">Unit per stage: requests, advance requests, bills or payments</span></div>
                 <div class="table-responsive"><table class="btd-t">
-                    <thead><tr><th>Process stage</th><th>Counts</th><th class="n">Pending</th><th class="n">Value</th><th class="n">Overdue</th><th>Pending with</th><th>Oldest pending</th><th></th></tr></thead>
+                    <thead><tr><th>Process stage</th><th>Unit</th><th class="n">Pending</th><th class="n">Value</th><th class="n">Overdue</th><th>Pending with</th><th>Oldest pending</th><th></th></tr></thead>
                     <tbody>
                     @foreach ($stages as $s)
                         <tr class="{{ $s['count'] ? '' : 'zero' }}">

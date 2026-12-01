@@ -2,7 +2,9 @@
      their approval (My Approvals > Review). Request details, documents, process history and comments in tabs; the
      approval buttons stay at the bottom. Same data and actions as before (btc/case/{id} and btc/case/{id}/act). --}}
 <style>
-    #btcReviewModal .modal-content { border-radius: 14px; overflow: hidden; }
+    #btcReviewModal .modal-content { border-radius: 14px; overflow: hidden; font-family: Inter, system-ui, -apple-system, "Segoe UI", sans-serif; }   /* the BTC screens' font (the page body is serif) */
+    #btcReviewModal .rv-approve { background: #15648C; border-color: #15648C; color: #fff; font-weight: 600; }
+    #btcReviewModal .rv-approve:hover, #btcReviewModal .rv-approve:focus { background: #0f4f70; border-color: #0f4f70; color: #fff; }
     #btcReviewModal .rv-head { display: flex; align-items: center; gap: 10px; padding: 12px 18px; border-bottom: 1px solid #e8edf3; background: #fff; }
     #btcReviewModal .rv-head h5 { margin: 0; font-size: 1.02rem; font-weight: 700; color: #0f2a3d; font-variant-numeric: tabular-nums; }
     #btcReviewModal .rv-status { border-radius: 999px; padding: 3px 10px; font-size: .74rem; font-weight: 600; background: #fff4d6; color: #92400e; border: 1px solid #fde68a; }
@@ -138,7 +140,7 @@ $(function () {
         const reject = a.includes('manager_reject') ? 'manager_reject' : (a.includes('class_reject') ? 'class_reject' : null);
         const isClass = approve === 'class_approve';
         // Return for correction: not a step of the manager approval in the BTC flow - kept visible, flagged for confirmation
-        return `${approve ? `<button type="button" class="btn btn-sm btn-primary" data-rv-act="${approve}"><i class="ri-check-line"></i> ${isClass ? 'Approve higher class' : 'Approve'}</button>` : ''}
+        return `${approve ? `<button type="button" class="btn btn-sm rv-approve" data-rv-act="${approve}"><i class="ri-check-line"></i> ${isClass ? 'Approve higher class' : 'Approve'}</button>` : ''}
             ${reject ? `<button type="button" class="btn btn-sm btn-outline-danger" data-rv-act="${reject}"><i class="ri-close-line"></i> ${isClass ? 'Do not approve' : 'Reject'}</button>` : ''}
             ${approve && !isClass ? `<span title="Return for correction is not part of the manager approval yet - awaiting confirmation"><button type="button" class="btn btn-sm btn-outline-primary" disabled><i class="ri-arrow-go-back-line"></i> Return for correction</button></span>` : ''}
             ${!approve && !reject ? '<span class="small text-muted">No approval action is open for you on this request.</span>' : ''}
