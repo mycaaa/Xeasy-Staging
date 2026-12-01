@@ -223,9 +223,7 @@
                                                 <th>Verify Status</th>
                                                 <th>Review</th>
                                                 <th>View</th>
-                                                @if(isSuperAdmin())
                                                 <th>Deactivate</th>
-                                                @endif
                                             </tr>
                                         </thead>
                                         <tbody></tbody>
@@ -1162,6 +1160,7 @@
         // ══════════════════════════════════════════════════════════════
         // Duplicate Readings Tab
         // ══════════════════════════════════════════════════════════════
+        const IS_SUPER_ADMIN = @json((bool) isSuperAdmin());
         let dupTableInitialized = false;
 
         // Palette of subtle background colors for group rows
@@ -1277,9 +1276,11 @@
                                      + 'style="cursor:pointer;"><i class="ri-eye-line me-1"></i>View</a>';
                               }
                             },
-                            @if(isSuperAdmin())
                             { data: 'ExpId',            className: 'text-center', orderable: false,
                               render: function(d, t, r) {
+                                // ODO-DUP-ZERO-01 (point 55): a verifier can deactivate one of an open same-employee pair; Super Admin any
+                                const open = r.duplicate_type === 'Same Employee' && !r.reviewed && ['Deactivate', 'Approved', 'Financed', 'Paid', 'Close'].indexOf(String(r.ClaimStatus || '')) < 0;
+                                if (!IS_SUPER_ADMIN && !open) { return ''; }
                                 return '<a href="javascript:void(0);" class="badge bg-danger deactivate-running-km-btn" '
                                      + 'data-expid="' + d + '" data-claim-id="7" data-emp="' + (r.CrBy || '') + '" '
                                      + 'data-empcode="' + (r.EmpCode || '') + '" data-empname="' + (r.employee_name || '') + '" '
@@ -1287,7 +1288,6 @@
                                      + 'style="cursor:pointer;" title="Deactivate Claim"><i class="ri-forbid-line me-1"></i>Deactivate</a>';
                               }
                             },
-                            @endif
                         ],
                         rowCallback: function(row, data) {
                             const ci    = groupColorMap[data.group_key] ?? 0;

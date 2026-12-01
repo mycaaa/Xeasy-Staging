@@ -1207,12 +1207,38 @@ class VerifierController extends Controller
      * Accessible ONLY by Super Admin.
      * Writes comprehensive audit trail to activity_log and expenseremark table.
      */
+    /** ODO-DUP-ZERO-01: the claim's readings match another live claim of the same employee, not reviewed, not approved yet. */
+    private function inOpenDuplicatePair(int $expId): bool
+    {
+        if ($expId <= 0) {
+            return false;
+        }
+        try {
+            $yearId = (int) session('year_id');
+            $conn = session('expense_connection') ?: \App\Helpers\DatabaseSwitcher::getExpenseConnection((int) session('company_id', 1));
+            $row = DB::connection($conn)->table("y{$yearId}_expenseclaims")->where('ExpId', $expId)
+                ->first(['ExpId', 'CrBy', 'ClaimId', 'ClaimStatus', 'odomtr_opening', 'odomtr_closing']);
+            if (! $row || in_array((string) $row->ClaimStatus, ['Approved', 'Financed', 'Paid', 'Close', 'Deactivate'], true)) {
+                return false;
+            }
+
+            return ! empty(\App\Services\Claims\DuplicateOdometer::conflicts($conn, $yearId, [$row]));
+        } catch (\Throwable $e) {
+            report($e);
+
+            return false;
+        }
+    }
+
     public function deactivateRunningKmRecord(Request $request)
     {
-        if (!$this->isSuperAdmin()) {
+        // ODO-DUP-ZERO-01 (testing point 55): the approval stops on a possible duplicate odometer reading "until the
+        // verifier deactivates one or marks it not a duplicate", so a verifier may deactivate a claim that is in such an
+        // open duplicate pair (not yet approved). Any other deactivation stays with Super Admin.
+        if (!$this->isSuperAdmin() && !$this->inOpenDuplicatePair((int) $request->input('expId'))) {
             return response()->json([
                 'success' => false,
-                'message' => 'Unauthorized. Only Super Admin can deactivate running KM claims.'
+                'message' => 'Unauthorized. Only Super Admin can deactivate running KM claims (a verifier can deactivate one of a pair of duplicate readings, from the Duplicate Readings tab).'
             ], 403);
         }
 

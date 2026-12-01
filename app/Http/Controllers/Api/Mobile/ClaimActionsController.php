@@ -424,7 +424,8 @@ class ClaimActionsController extends BaseMobileController
                 return $this->error($cutMsg);
             }
             // B-01: the caller must be the claimant's approver
-            \App\Services\Claims\ClaimTransition::guard($conn, (int) $yearId, (int) $expId, 'Approved', 'approver', 'app_claim_approved', $apprRemark ?: null, 'app', (int) $empId, (int) $comId);
+            \App\Services\Claims\ClaimTransition::guard($conn, (int) $yearId, (int) $expId, 'Approved', 'approver', 'app_claim_approved', $apprRemark ?: null, 'app', (int) $empId, (int) $comId,
+                is_numeric($amt) && (float) $amt <= 0.005 ? [(int) $expId] : []);   // ODO-DUP-ZERO-01 (point 55)
             // Update claim with approved amount
             $updated = DB::connection($conn)->statement(
                 "UPDATE {$claimsTable} SET ClaimStatus='Approved', ClaimAtStep=4, ApprBy=?, ApprTAmt=?, ApprTRemark=?, ApprDate=NOW(), FinancedTAmt=? WHERE ExpId=?",
@@ -520,7 +521,8 @@ class ClaimActionsController extends BaseMobileController
             if ($cutMsg = \App\Services\Claims\StageCap::checkCut($conn, (int) $yearId, $claim, $total, (string) $apprRemark, 'app_activity_approved', (int) $comId)) {
                 return $this->error($cutMsg);
             }
-            \App\Services\Claims\ClaimTransition::guard($conn, (int) $yearId, (int) $expId, 'Approved', 'approver', 'app_activity_approved', $apprRemark ?: null, 'app', (int) $empId, (int) $comId);
+            \App\Services\Claims\ClaimTransition::guard($conn, (int) $yearId, (int) $expId, 'Approved', 'approver', 'app_activity_approved', $apprRemark ?: null, 'app', (int) $empId, (int) $comId,
+                is_numeric($total) && (float) $total <= 0.005 ? [(int) $expId] : []);   // ODO-DUP-ZERO-01 (point 55)
             DB::connection($conn)->transaction(function () use ($conn, $claimsTable, $g7Table, $expId, $empId, $total, $apprRemark, $g7Update) {
                 if ($g7Update) {
                     DB::connection($conn)->table($g7Table)->where('ExpId', $expId)->update($g7Update);

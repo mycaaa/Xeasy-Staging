@@ -42,6 +42,28 @@ class StageCap
     }
 
     /**
+     * APPR-ZERO-VER-01: has the verifier passed this claim (whatever the amount)? Reads VerifyBy / VerifyDate /
+     * ClaimStatus from the row when given, else from the claim table.
+     */
+    public static function wasVerified($conn, int $yearId, object $claim): bool
+    {
+        $r = $claim;
+        if (! property_exists($r, 'VerifyBy') && ! property_exists($r, 'VerifyDate') && ! empty($claim->ExpId)) {
+            try {
+                $db = $conn instanceof ConnectionInterface ? $conn : DB::connection((string) $conn ?: null);
+                $r = $db->table("y{$yearId}_expenseclaims")->where('ExpId', (int) $claim->ExpId)->first(['VerifyBy', 'VerifyDate', 'ClaimStatus']) ?: $claim;
+            } catch (\Throwable $e) {
+                return false;
+            }
+        }
+        $date = (string) ($r->VerifyDate ?? '');
+
+        return (int) ($r->VerifyBy ?? 0) > 0
+            || ($date !== '' && ! str_starts_with($date, '0000') && $date > '2000-01-01')
+            || (string) ($r->ClaimStatus ?? '') === 'Verified';   // in VNR a claim can be approved before it is verified
+    }
+
+    /**
      * APPR-REMARK-WORD-01 (testing point 54): when a remark was written but is one of the words that do not count
      * as a reason ("Approved", "OK", "Done" ...), say so - the screen otherwise looks as if the remark was ignored.
      */
@@ -142,9 +164,12 @@ class StageCap
             return null;
         }
         // a cut is measured against what the verifier passed (else the claimed amount), capped at the claimed amount
+        // APPR-ZERO-VER-01 (testing point 57): a claim the verifier passed at Rs 0 IS verified - approving it at Rs 0
+        // is no cut. Before, a verified Rs 0 was read as "not verified" and compared with the claimed amount.
         $claimed = (float) ($claim->FilledTAmt ?? 0);
         $verified = (float) ($claim->VerifyTAmt ?? 0);
-        $basis = $verified > 0 ? ($claimed > 0 ? min($verified, $claimed) : $verified) : ($claimed > 0 ? $claimed : null);
+        $isVerified = $verified > 0 || self::wasVerified($conn, $yearId, $claim);
+        $basis = $isVerified ? ($claimed > 0 ? min($verified, $claimed) : $verified) : ($claimed > 0 ? $claimed : null);
         $new = (float) $newAmount;
         $tol = (float) config('claim_rules.stage_caps.tolerance', 1);
         if ($basis === null || $new >= $basis - $tol || self::hasReason($remark)) {
@@ -155,7 +180,7 @@ class StageCap
 
             return null;
         }
-        $what = ((float) ($claim->VerifyTAmt ?? 0)) > 0 ? 'verified' : 'claimed';
+        $what = $isVerified ? 'verified' : 'claimed';
 
         return 'The approved amount ('.number_format($new, 2).') is less than the '.$what.' amount ('
             .number_format($basis, 2).'). Please enter the reason for the cut in the remark.'.self::notAReasonNote($remark);

@@ -289,8 +289,13 @@ class VNRApproverController extends Controller
                 'Code' => '400',
                 'msg' => 'Validation Error: '.implode(', ', collect($e->errors())->flatten()->toArray()),
             ], 400);
-        } catch (\Exception $e) {
-            return response()->json(['Code' => '500', 'msg' => $e->getMessage()], 500);
+        } catch (\Throwable $e) {
+            // APPR-NETERR-01 (testing point 56): any failure (also a PHP error) comes back as a message, logged with the claim
+            report($e);
+            \Illuminate\Support\Facades\Log::error('VNR approver action failed', ['exp_id' => $request->input('exp_id'), 'employee_id' => $request->input('employee_id', $request->input('emp_id')),
+                'month' => $request->input('month'), 'by' => session('employee_id'), 'error' => $e->getMessage()]);
+
+            return response()->json(['Code' => '500', 'msg' => 'Not saved - '.mb_substr(preg_replace('/\(Connection:.*$/s', '', $e->getMessage()), 0, 300)], 500);
         }
     }
 
@@ -381,8 +386,13 @@ class VNRApproverController extends Controller
                 'Code' => '400',
                 'msg' => 'Validation Error: '.implode(', ', collect($e->errors())->flatten()->toArray()),
             ], 400);
-        } catch (\Exception $e) {
-            return response()->json(['Code' => '500', 'msg' => $e->getMessage()], 500);
+        } catch (\Throwable $e) {
+            // APPR-NETERR-01 (testing point 56): any failure (also a PHP error) comes back as a message, logged with the claim
+            report($e);
+            \Illuminate\Support\Facades\Log::error('VNR approver action failed', ['exp_id' => $request->input('exp_id'), 'employee_id' => $request->input('employee_id', $request->input('emp_id')),
+                'month' => $request->input('month'), 'by' => session('employee_id'), 'error' => $e->getMessage()]);
+
+            return response()->json(['Code' => '500', 'msg' => 'Not saved - '.mb_substr(preg_replace('/\(Connection:.*$/s', '', $e->getMessage()), 0, 300)], 500);
         }
     }
 
@@ -453,8 +463,13 @@ class VNRApproverController extends Controller
                 'Code' => '400',
                 'msg'  => 'Validation Error: ' . implode(', ', collect($e->errors())->flatten()->toArray()),
             ], 400);
-        } catch (\Exception $e) {
-            return response()->json(['Code' => '500', 'msg' => $e->getMessage()], 500);
+        } catch (\Throwable $e) {
+            // APPR-NETERR-01 (testing point 56): any failure (also a PHP error) comes back as a message, logged with the claim
+            report($e);
+            \Illuminate\Support\Facades\Log::error('VNR approver action failed', ['exp_id' => $request->input('exp_id'), 'employee_id' => $request->input('employee_id', $request->input('emp_id')),
+                'month' => $request->input('month'), 'by' => session('employee_id'), 'error' => $e->getMessage()]);
+
+            return response()->json(['Code' => '500', 'msg' => 'Not saved - '.mb_substr(preg_replace('/\(Connection:.*$/s', '', $e->getMessage()), 0, 300)], 500);
         }
     }
 

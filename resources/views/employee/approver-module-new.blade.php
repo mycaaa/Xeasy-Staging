@@ -334,6 +334,8 @@ $(function(){
         const unapproved=[];
         list.forEach((d,i)=>{const eid=d.ExpId||d.expId||'',empId=d.EmployeeID||d.employeeId||d.EId||cE,cn=d.ClaimName||d.claimName||'Expense';
             const ca=n(d.FilledTAmt||d.Claim_Amount||0),va=n(d.VerifyTAmt||d.Verified_Amount||0);
+            // APPR-ZERO-VER-01 (point 57): verified at ₹0 is still verified - the approval is compared with ₹0, not the claim
+            const isVer=va>0||n(d.VerifyBy||0)>0||vd(d.VerifyDate||d.Verified_Date||'')||String(d.ClaimStatus||'')==='Verified';
             const rawAppr=n(d.ApprTAmt||d.Approved_Amount||0);
             // APPR-ZERO-02: a line already approved at ₹0 keeps ₹0 (not the verified amount)
             const aa=ed?((rawAppr>0||vd(d.ApprDate||''))?rawAppr:(APPR_IS_VVNR?ca:va)):rawAppr; // VVNR-18NOV-03: VVNR approves before verification
@@ -489,7 +491,7 @@ $(function(){
             }
 
             const rowIso=(String(bd||'').match(/^\d{4}-\d{2}-\d{2}/)||[''])[0];
-            rows+=`<tr data-claim="${e(cn)}" data-exp="${e(eid)}" data-date="${rowIso}" data-claimed="${ca}" data-verified="${va}" data-group="${hasPax?1:0}"><td class="text-center">${ed?`<input type="checkbox" class="form-check-input apr-check" aria-label="Select claim ${e(eid)}">`:''}</td><td class="text-center">${i+1}</td>
+            rows+=`<tr data-claim="${e(cn)}" data-exp="${e(eid)}" data-date="${rowIso}" data-claimed="${ca}" data-verified="${va}" data-isver="${isVer?1:0}" data-group="${hasPax?1:0}"><td class="text-center">${ed?`<input type="checkbox" class="form-check-input apr-check" aria-label="Select claim ${e(eid)}">`:''}</td><td class="text-center">${i+1}</td>
             <td>
                 <a href="#" class="fw-semibold view-claim" data-expid="${e(eid)}" data-empid="${e(empId)}" data-claim-id="${e(d.ClaimId||d.claimId||d.cgId||'')}" data-cgid="${e(d.ClaimId||d.claimId||d.cgId||'')}">${e(cn)}</a>
                 <div class="text-muted" style="font-size:9px;">Exp #${e(eid)}</div>
@@ -595,8 +597,9 @@ $(function(){
         // A claim not verified yet (verified ₹0) is compared with the claimed amount, as the server does.
         const rt=rmk.trim();
         const noReason=rt.length<3||['ok','okay','approved','verified','done','na','n/a','-','.','yes'].includes(rt.toLowerCase());
-        const refAmt=APPR_IS_VVNR?cAmt:(vAmt>0?vAmt:cAmt);
-        const refWhat=APPR_IS_VVNR||!(vAmt>0)?'claimed':'verified';
+        const isVer=vAmt>0||String($r.data('isver'))==='1';
+        const refAmt=APPR_IS_VVNR?cAmt:(isVer?vAmt:cAmt);
+        const refWhat=APPR_IS_VVNR||!isVer?'claimed':'verified';
         if((amt===0||Math.abs(amt-refAmt)>0.009)&&noReason){
             const why=rt!==''?' The remark "'+rt+'" does not count as a reason: words such as Approved, OK, Done or Verified do not say why the amount was changed. Please write the reason, for example "Hotel above eligibility" or "No bill for the extra amount".':' Please enter the reason in the remark.';
             return fail('Reason required',(amt===0?'You are approving ₹0 (disallowing this claim).':'The approved amount (₹'+amt.toFixed(2)+') is different from the '+refWhat+' amount (₹'+refAmt.toFixed(2)+').')+why,'.ar');
@@ -616,11 +619,18 @@ $(function(){
                 }
                 d.resolve(true);
             }else{if(!quiet){Swal.fire('Failed',res.msg||'Error','error');}$b.prop('disabled',false).html('<i class="ri-check-line"></i>');$r.addClass('table-danger');d.resolve(false,'#'+eid+': '+(res.msg||'Error'));}
-        }).fail(x=>{const j=x.responseJSON||{};if(j.remark_required){$r.find('.ar').focus();}if(!quiet){Swal.fire(j.remark_required?'Remark Required':'Error',j.msg||j.message||'Network error',j.remark_required?'warning':'error');}$b.prop('disabled',false).html('<i class="ri-check-line"></i>');$r.addClass('table-danger');d.resolve(false,'#'+eid+': '+(j.msg||j.message||'Network error'));});
+        }).fail(x=>{const j=x.responseJSON||{};const m=xhrMsg(x);if(j.remark_required){$r.find('.ar').focus();}if(!quiet){Swal.fire(j.remark_required?'Remark Required':'Error',m,j.remark_required?'warning':'error');}$b.prop('disabled',false).html('<i class="ri-check-line"></i>');$r.addClass('table-danger');d.resolve(false,'#'+eid+': '+m);});
         return d.promise();
     }
     // APPR-CAP-UI-02 (14 Nov 2026): flag an approved amount above the claimed amount beside Appr. Amt as it is typed, with the
     // claimed amount, and keep the row's Approve / Update button disabled until it is corrected
+    // APPR-NETERR-01 (testing point 56): say what went wrong instead of a bare "Network error"
+    function xhrMsg(x){const j=(x&&x.responseJSON)||{};if(j.msg||j.message){return j.msg||j.message;}const st=x?x.status:0;
+        if(st===419){return 'Your session has expired. Reload the page (sign in again if asked) and approve again.';}
+        if(st===401||st===403){return 'You are not allowed to do this, or your sign-in has ended ('+st+'). Reload the page and try again.';}
+        if(st===0){return 'No reply from the server (connection lost or it took too long). Reload the page to see whether it was approved, then try again.';}
+        if(st===502||st===503||st===504){return 'The server took too long to reply ('+st+'). Reload the page to see whether it was approved, then try again.';}
+        return 'Server error ('+st+'): it was not approved. Please send this message with the claim number to the Xeasy team.';}
     function cellAmt($r,sel){const $c=$r.find(sel);const d=$c.attr('data-v');return d!==undefined?n(d):n($c.text());}
     function aprCapCheck($inp){
         const $r=$inp.closest('tr'),v=parseFloat($inp.val()),c=cellAmt($r,'.claim-claimed-cell')||cellAmt($r,'.claim-verified-cell');
@@ -726,7 +736,7 @@ $(function(){
             confirmButtonColor: '#0ab39c',
             cancelButtonText: 'Cancel'
         }).then(r=>{if(!r.isConfirmed)return;$b.html('<i class="ri-loader-4-line rotating"></i>');
-        $.post(R.submitClaim,{_token:csrf,emp_id:id,month:mo,year_id:yr}).done(res=>{if(res.Code=='300'||res.success){Swal.fire({icon:'success',title:'Submitted!',timer:1200,showConfirmButton:false});loadPending();}else{Swal.fire('Failed',res.msg||'Error','error');$b.html('<i class="ri-check-double-line"></i> Submit');}}).fail(()=>{Swal.fire('Error','Network error','error');$b.html('<i class="ri-check-double-line"></i> Submit');});});
+        $.post(R.submitClaim,{_token:csrf,emp_id:id,month:mo,year_id:yr}).done(res=>{if(res.Code=='300'||res.success){Swal.fire({icon:'success',title:'Submitted!',timer:1200,showConfirmButton:false});loadPending();}else{Swal.fire('Failed',res.msg||'Error','error');$b.html('<i class="ri-check-double-line"></i> Submit');}}).fail(x=>{Swal.fire('Error',xhrMsg(x),'error');$b.html('<i class="ri-check-double-line"></i> Submit');});});
     });
     // ═══ ATTENDANCE ═══
     $(document).on('click','.att-btn',function(ev){ev.preventDefault();window.open('https://vnrseeds.co.in/public/api/Att_records?empid='+$(this).data('empid')+'&Month='+$(this).data('month')+'&Year='+new Date().getFullYear(),'_blank','width=900,height=500');});

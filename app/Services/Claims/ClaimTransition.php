@@ -35,7 +35,7 @@ class ClaimTransition
      * @return int[] ExpIds that may be changed (all of them when enforcing; refused ones throw)
      */
     public static function guard($conn, int $yearId, $claims, string $to, string $role, string $source,
-        ?string $remark = null, string $mode = 'manual', ?int $actorEmp = null, ?int $companyId = null): array
+        ?string $remark = null, string $mode = 'manual', ?int $actorEmp = null, ?int $companyId = null, array $approvedAtZero = []): array
     {
         $db = $conn instanceof ConnectionInterface ? $conn : DB::connection($conn);
         $table = "y{$yearId}_expenseclaims";
@@ -99,8 +99,13 @@ class ClaimTransition
                 $why = 'punched by the punching team - mark it OK or deny it with a remark';
             }
             // ODO-DUP-02: possible duplicate odometer readings wait for the verifier's review
-            if ($why === null && $to === 'Approved' && $from !== $to && isset($dupConflicts[(int) $r->ExpId])) {
-                $why = 'possible duplicate odometer readings with ExpId '.implode(', ', $dupConflicts[(int) $r->ExpId]).' - the verifier has to deactivate one or mark it "not a duplicate" first';
+            // ODO-DUP-ZERO-01 (testing point 55): a claim approved at Rs 0 pays nothing - no need to wait for the review.
+            // The message says where the verifier does it.
+            if ($why === null && $to === 'Approved' && $from !== $to && isset($dupConflicts[(int) $r->ExpId])
+                && ! in_array((int) $r->ExpId, array_map('intval', $approvedAtZero), true)) {
+                $why = 'possible duplicate odometer readings with ExpId '.implode(', ', $dupConflicts[(int) $r->ExpId]).'. The verifier has to look at it first:'
+                    .' Verify (Running Km) > Duplicate Readings tab, then "Not a duplicate" (with a remark) or Deactivate one of the two.'
+                    .' You can also approve this claim at Rs 0 now';
             }
             // SOD-01 (10 Nov 2026): whoever keyed (punched) a claim for someone else may not also verify it
             if ($why === null && $to === 'Verified' && $from !== $to && $actorEmp > 0 && (int) ($r->FilledBy ?? 0) === $actorEmp && (int) $r->CrBy !== $actorEmp) {
@@ -141,13 +146,13 @@ class ClaimTransition
 
     /** guard() for callers that hold the table name (y{year}_expenseclaims) instead of the year. */
     public static function guardTable($conn, string $table, $claims, string $to, string $role, string $source,
-        ?string $remark = null, string $mode = 'manual', ?int $actorEmp = null, ?int $companyId = null): array
+        ?string $remark = null, string $mode = 'manual', ?int $actorEmp = null, ?int $companyId = null, array $approvedAtZero = []): array
     {
         if (! preg_match('/^y(\d+)_expenseclaims$/', $table, $m)) {
             throw new \InvalidArgumentException("Not a claims table: {$table}");
         }
 
-        return self::guard($conn, (int) $m[1], $claims, $to, $role, $source, $remark, $mode, $actorEmp, $companyId);
+        return self::guard($conn, (int) $m[1], $claims, $to, $role, $source, $remark, $mode, $actorEmp, $companyId, $approvedAtZero);
     }
 
     /** The approver did the final submit of this month (monthexpensefinal.Approved_Date set). */

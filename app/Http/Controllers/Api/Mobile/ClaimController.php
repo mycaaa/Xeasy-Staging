@@ -932,7 +932,7 @@ class ClaimController extends BaseMobileController
         $expenseConn = $this->getExpenseConnection($comId);
 
         // PAY-REMARK-01: a VNR cut below the verified amount needs the reason
-        $cutClaim = DB::connection($expenseConn)->table($this->claimsTable($yearId))->where('ExpId', $expId)->first(['ExpId', 'CrBy', 'FilledTAmt', 'VerifyTAmt']);
+        $cutClaim = DB::connection($expenseConn)->table($this->claimsTable($yearId))->where('ExpId', $expId)->first(['ExpId', 'CrBy', 'FilledTAmt', 'VerifyTAmt', 'VerifyBy', 'VerifyDate', 'ClaimStatus']);
         // APPR-CAP-02: never above the claimed amount
         if ($cutClaim && ($capMsg = \App\Services\Claims\StageCap::check($expenseConn, (int) $yearId, $cutClaim, $amt, 'approve', (string) $apprRemark, 'app_claim_approved'))) {
             return $this->error($capMsg);
@@ -941,7 +941,10 @@ class ClaimController extends BaseMobileController
             return $this->error($cutMsg);
         }
         // B-01: the caller must be the claimant's approver (reporting chain / approval history)
-        \App\Services\Claims\ClaimTransition::guard($expenseConn, (int) $yearId, (int) $expId, 'Approved', 'approver', 'app_claim_approved', $apprRemark ?: null, 'app', (int) $empId, (int) $comId);
+        // ODO-DUP-ZERO-01 (testing point 55): approving at Rs 0 pays nothing, so a possible duplicate odometer reading
+        // does not have to wait for the verifier's review
+        \App\Services\Claims\ClaimTransition::guard($expenseConn, (int) $yearId, (int) $expId, 'Approved', 'approver', 'app_claim_approved', $apprRemark ?: null, 'app', (int) $empId, (int) $comId,
+            is_numeric($amt) && (float) $amt <= 0.005 ? [(int) $expId] : []);
         DB::connection($expenseConn)
             ->table($this->claimsTable($yearId))
             ->where('ExpId', $expId)

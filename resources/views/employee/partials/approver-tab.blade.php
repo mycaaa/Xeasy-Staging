@@ -843,6 +843,13 @@
     function rmeName(i){const nm=i.EmpName;return(nm&&typeof nm==='object')?(nm.Ename||nm.ename||'N/A'):(nm||i.Ename||i.FullName||'N/A');}
     function rmn(v){return parseFloat(String(v||0).replace(/[^0-9.-]/g,''))||0;}
     function rmfa(v){return rmn(v).toLocaleString('en-IN',{maximumFractionDigits:0});}
+    // APPR-NETERR-01 (testing point 56): say what went wrong instead of a bare "Network error"
+    function rmXhrMsg(x){ const j = (x && x.responseJSON) || {}; if(j.msg || j.message){ return j.msg || j.message; } const st = x ? x.status : 0;
+        if(st === 419){ return 'Your session has expired. Reload the page (sign in again if asked) and approve again.'; }
+        if(st === 401 || st === 403){ return 'You are not allowed to do this, or your sign-in has ended (' + st + '). Reload the page and try again.'; }
+        if(st === 0){ return 'No reply from the server (connection lost or it took too long). Reload the page to see whether it was approved, then try again.'; }
+        if(st === 502 || st === 503 || st === 504){ return 'The server took too long to reply (' + st + '). Reload the page to see whether it was approved, then try again.'; }
+        return 'Server error (' + st + '): it was not approved. Please send this message with the claim number to the Xeasy team.'; }
     function rmvd(v){return v&&v!=='0000-00-00'&&v!=='null'&&v!==''&&v!=='1970-01-01'&&v!=='1970-01-01 00:00:00';}
     function rmfd(v){if(!rmvd(v))return'-';try{const d=new Date(String(v).replace(' ','T'));return isNaN(d.getTime())?'-':d.toLocaleDateString('en-GB');}catch(e){return'-';}}
     function rmfld(item,...keys){for(const k of keys){if(item[k]&&rmvd(item[k]))return item[k];}return '';}
@@ -1153,6 +1160,8 @@
         list.forEach(function(d, i){
             const eid = d.ExpId || d.expId || '', empId = d.EmployeeID || d.employeeId || d.EId || cE, cn = d.ClaimName || d.claimName || 'Expense';
             const ca = rmn(d.FilledTAmt || d.Claim_Amount || 0), va = rmn(d.VerifyTAmt || d.Verified_Amount || 0);
+            // APPR-ZERO-VER-01 (point 57): verified at 0 is still verified
+            const isVer = va > 0 || rmn(d.VerifyBy || 0) > 0 || rmvd(d.VerifyDate || d.Verified_Date || '') || String(d.ClaimStatus || '') === 'Verified';
             const rawAppr = rmn(d.ApprTAmt || d.Approved_Amount || 0);
             // APPR-CAP-02 (14 Nov 2026): the claimed amount is the ceiling; a verified figure above it is not offered
             const cap = ca > 0 ? ca : va;
@@ -1308,7 +1317,7 @@
 
             // APPR-FILTER-02: values the column filters read (claim type, Exp ID, date, amounts, group claim)
             const rowIso = (function(v){ const m = String(v||'').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? m[0] : ''; })(bd);
-            rows += `<tr class="${overCap?'table-danger':''}" data-claim="${rme(cn)}" data-exp="${rme(eid)}" data-date="${rowIso}" data-claimed="${ca}" data-verified="${va}" data-group="${hasPax?1:0}"><td class="text-center"><input type="checkbox" class="form-check-input rm-apr-check" aria-label="Select claim ${rme(eid)}"></td><td class="text-center">${i+1}</td>
+            rows += `<tr class="${overCap?'table-danger':''}" data-claim="${rme(cn)}" data-exp="${rme(eid)}" data-date="${rowIso}" data-claimed="${ca}" data-verified="${va}" data-isver="${isVer?1:0}" data-group="${hasPax?1:0}"><td class="text-center"><input type="checkbox" class="form-check-input rm-apr-check" aria-label="Select claim ${rme(eid)}"></td><td class="text-center">${i+1}</td>
             <td>
                 <a href="#" class="fw-semibold view-claim" data-expid="${rme(eid)}" data-empid="${rme(empId)}" data-claim-id="${rme(d.ClaimId||d.claimId||d.cgId||'')}" data-cgid="${rme(d.ClaimId||d.claimId||d.cgId||'')}">${rme(cn)}</a>
                 <div class="text-muted" style="font-size:9px;">Exp #${rme(eid)}</div>
@@ -1399,8 +1408,9 @@
         if(basis > 0 && amt > basis + 0.009){ return fail('Not allowed', 'The approved amount (' + amt.toFixed(2) + ') cannot be more than the ' + (cAmt > 0 ? 'claimed' : 'verified') + ' amount (' + basis.toFixed(2) + ').', '.aa'); }
         // APPR-REMARK-WORD-01 (point 54): a claim not verified yet (verified 0) is compared with the claimed amount; a
         // remark such as "Approved" does not count as a reason (same words as the server, StageCap::hasReason)
-        const refAmt = activeCompany === 'vvnr' ? cAmt : (vAmt > 0 ? vAmt : cAmt);   // VVNR-18NOV-03
-        const refWhat = activeCompany === 'vvnr' || !(vAmt > 0) ? 'claimed' : 'verified';
+        const isVer = vAmt > 0 || String($r.data('isver')) === '1';
+        const refAmt = activeCompany === 'vvnr' ? cAmt : (isVer ? vAmt : cAmt);   // VVNR-18NOV-03
+        const refWhat = activeCompany === 'vvnr' || !isVer ? 'claimed' : 'verified';
         const rt = rmk.trim();
         const noReason = rt.length < 3 || ['ok','okay','approved','verified','done','na','n/a','-','.','yes'].includes(rt.toLowerCase());
         if(Math.abs(amt - refAmt) > 0.009 && noReason){
@@ -1431,10 +1441,10 @@
                 d.resolve(false, '#' + eid + ': ' + (res.msg || 'Error'));
             }
         }).fail(function(x){
-            const j = x.responseJSON || {};
-            if(!quiet){ Swal.fire('Error', j.msg || j.message || 'Network error', 'error'); }
+            const m = rmXhrMsg(x);
+            if(!quiet){ Swal.fire('Error', m, 'error'); }
             $b.prop('disabled', false).html('<i class="ri-check-line"></i>'); $r.addClass('table-danger');
-            d.resolve(false, '#' + eid + ': ' + (j.msg || j.message || 'Network error'));
+            d.resolve(false, '#' + eid + ': ' + m);
         });
         return d.promise();
     }
@@ -1581,8 +1591,8 @@
                     Swal.fire('Failed', res.msg || 'Error', 'error');
                     $b.html('<i class="ri-check-double-line"></i> Submit');
                 }
-            }).fail(function(){
-                Swal.fire('Error', 'Network error', 'error');
+            }).fail(function(x){
+                Swal.fire('Error', rmXhrMsg(x), 'error');
                 $b.html('<i class="ri-check-double-line"></i> Submit');
             });
         });
