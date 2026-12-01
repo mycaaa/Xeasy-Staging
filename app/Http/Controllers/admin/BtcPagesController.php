@@ -39,65 +39,61 @@ class BtcPagesController extends Controller
     }
 
     // ---- 1. Dashboard ------------------------------------------------------------------------------------------
-    public function dashboard()
+    public function dashboard(Request $request)
     {
         // BTC-DASH-ROLE-01 (23 Nov 2026): open to every signed-in user; the figures follow the user's role and reporting
         // line (company for Super Admin, department for admins, own + reportees for managers, own for employees)
+        // BTC-DASH-58 (1 Dec 2026, testing point 58): filters, KPI cards with drill-down, stage pendency, my work queue,
+        // ageing, exceptions and analyses - all from \App\Services\Btc\BtcDashboard on the cases the user may see
         abort_unless(auth()->check(), 403);
         if (! $this->ready()) {
             return $this->notReady();
         }
-        $scope = \App\Services\Btc\BtcDashboardScope::for(auth()->user());
-        $all = \App\Services\Btc\BtcDashboardScope::apply(BtcCase::query()->where('company_id', (int) session('company_id', 1)), $scope)
-            ->whereNotIn('status', ['draft'])->get();
-        $links = in_array($scope['level'], ['company', 'department'], true);
-        $live = $all->whereNotIn('status', ['cancelled', 'rejected']);
-        $value = fn ($c) => (float) ($c->bill_amount ?: $c->booking_amount ?: $c->quotation_amount ?: $c->estimated_amount);
-        $unpaid = $live->filter(fn ($c) => $c->bill_no && ! in_array($c->status, ['paid', 'closed'], true));
-        $adv = $live->map(fn ($c) => $c->advanceFigures());
-        $age = fn ($d) => $d ? now()->diffInDays($d) : 0;
-        $bucket = fn ($days) => $days <= 15 ? '0-15 days' : ($days <= 30 ? '16-30 days' : ($days <= 60 ? '31-60 days' : 'Over 60 days'));
-        $open = $live->whereNotIn('status', ['paid', 'closed']);
-        $ageing = collect(['0-15 days', '16-30 days', '31-60 days', 'Over 60 days'])->mapWithKeys(fn ($b) => [$b => ['count' => 0, 'value' => 0.0]])->all();
-        foreach ($open as $c) {
-            $b = $bucket($age($c->created_at));
-            $ageing[$b]['count']++;
-            $ageing[$b]['value'] += $value($c);
-        }
-        // BTC-V2 (19 Nov 2026): exceptions of the revised workflow (no Nova)
-        $since = fn ($c) => $age($c->updated_at);
-        $exceptions = [
-            ['Returned for correction', $live->where('status', 'returned')->count(), route('btc.register', ['status' => 'returned'])],
-            ['Booking requested over 3 days ago', $live->where('status', 'booking_requested')->filter(fn ($c) => $age($c->created_at) > 3)->count(), route('btc.booking')],
-            ['Advance paid over 30 days, no bill', $live->whereIn('status', ['advance_paid', 'booked'])->filter(fn ($c) => $c->advance_paid_on && $age($c->advance_paid_on) > 30 && ! $c->bill_no)->count(), route('btc.advances', ['show' => 'outstanding'])],
-            ['Physical bill with DMS over 2 days', $live->where('status', 'bill_with_dms')->filter(fn ($c) => $since($c) > 2)->count(), route('btc.register', ['status' => 'bill_with_dms'])],
-            ['Bill with Finance, not scanned over 2 days', $live->where('status', 'bill_with_finance')->filter(fn ($c) => $since($c) > 2)->count(), route('btc.scanner', ['tab' => 'waiting'])],
-            ['Scanned, not classified over 1 day', $live->where('status', 'scanned')->filter(fn ($c) => $since($c) > 1)->count(), route('btc.classification')],   // BTC-SCAN-01
-            ['Invoice not read (to punch by hand)', $live->where('status', 'bill_submitted')->where('extract_status', 'failed')->count(), route('btc.punch')],
-            ['Advance waiting for Finance approval / instruction over 2 days', $live->where('status', 'advance_requested')->filter(fn ($c) => $since($c) > 2 && ($c->adv_stage ?? null) !== 'instructed')->count(), route('btc.advance-approval')],
-            ['Paid, documents still pending', $live->where('status', 'paid')->filter(fn ($c) => $c->pendingDocuments())->count(), route('btc.register', ['status' => 'paid'])],
-        ];
-        $group = function ($key) use ($live, $value) {
-            return $live->groupBy($key)->map(fn ($g, $k) => [
-                'name' => $k ?: '-', 'count' => $g->count(), 'value' => $g->sum($value),
-                'paid' => $g->sum(fn ($c) => (float) $c->paid_amount),
-                'pending' => $g->filter(fn ($c) => $c->bill_no && ! in_array($c->status, ['paid', 'closed'], true))->sum(fn ($c) => (float) ($c->net_payable ?: $c->bill_amount)),
-            ])->sortByDesc('value')->values();
-        };
+        $user = auth()->user();
+        [$scope, $all] = \App\Services\Btc\BtcDashboard::scoped($user);
+        $since = \App\Services\Btc\BtcDashboard::stageSince($all);
+        [$cases, $notes] = \App\Services\Btc\BtcDashboard::filter($all, $request, $since);
+        if ($request->input('export') === 'xlsx') {
+            abort_unless($user->can('btc.export') || $user->can('btc.admin') || $user->hasRole('Super Admin'), 403);
 
-        return view('admin.btc.pages.dashboard', [
-            'kpi' => [
-                'total_value' => $live->sum($value), 'requests' => $live->count(),
-                'invoices' => $live->filter(fn ($c) => $c->bill_no)->count(),
-                'pending_amount' => $unpaid->sum(fn ($c) => (float) ($c->net_payable ?: $c->bill_amount)),
-                'paid_amount' => $live->sum(fn ($c) => (float) $c->paid_amount),
-                'advance_outstanding' => $adv->sum(fn ($a) => max(0, $a['balance'])),
-                'advance_cases' => $adv->filter(fn ($a) => $a['balance'] > 0.5)->count(),
-            ],
-            'ageing' => $ageing, 'exceptions' => $exceptions, 'scope' => $scope, 'links' => $links,
-            'byDept' => $group('department_name')->take(15), 'byVendor' => $group('vendor_name')->take(15),
-            // BTC-V2: every stage of the revised workflow, in order (with its count)
-            'byStatus' => collect(array_keys(config('btc.statuses')))->mapWithKeys(fn ($st) => [$st => $all->where('status', $st)->count()])
+            return $this->registerDownload(BtcCase::whereIn('id', $cases->pluck('id')->all() ?: [0]), 'btc_dashboard_');
+        }
+        $d = \App\Services\Btc\BtcDashboard::compute($cases, $since, $user);
+        $links = in_array($scope['level'], ['company', 'department'], true);
+        // my work queue: mine (I can act) / my team's open cases / everything open in my scope
+        $queue = (string) $request->input('queue', 'me');
+        if ($queue === 'team' && in_array($scope['level'], ['team', 'department'], true)) {
+            $teamIds = array_map('intval', (array) ($scope['employees'] ?? []));
+            $work = $cases->filter(fn ($c) => in_array((int) $c->employee_id, $teamIds, true));
+        } elseif ($queue === 'all' && $links) {
+            $work = $cases;
+        } else {
+            $queue = 'me';
+            $work = $cases;
+        }
+        $workRows = $queue === 'me' ? \App\Services\Btc\BtcDashboard::workQueue($work, $user, $since)
+            : collect($work)->reject(fn ($c) => in_array($c->status, ['closed', 'cancelled', 'rejected'], true))->map(function ($c) use ($since) {
+                $days = isset($since[$c->id]) ? (int) $since[$c->id]->copy()->startOfDay()->diffInDays(now()->startOfDay()) : 0;
+                $sla = \App\Services\Btc\BtcNotifier::slaDays((string) $c->status);
+
+                return ['id' => $c->id, 'case' => $c->case_no, 'employee' => trim($c->emp_code.' - '.$c->emp_name), 'vendor' => $c->vendor_name ?: 'Vendor not assigned',
+                    'category' => $c->categoryLabel(), 'stage' => (string) config("btc.statuses.{$c->status}", $c->status), 'amount' => \App\Services\Btc\BtcDashboard::value($c),
+                    'since' => isset($since[$c->id]) ? $since[$c->id]->format('d-m-Y') : '', 'days' => $days, 'next' => $c->pendingWith(),
+                    'priority' => $days > $sla ? 'High' : ($days >= max(1, $sla - 1) ? 'Medium' : 'Normal'), 'over' => $days > $sla];
+            })->sortByDesc(fn ($r) => [$r['over'], $r['days']])->values()->all();
+        // filter choices from the cases the user may see
+        $opts = [
+            'years' => \App\Services\Btc\BtcDashboard::years($all),
+            'dept' => $all->pluck('department_name')->filter()->unique()->sort()->values()->all(),
+            'vendor' => $all->map(fn ($c) => $c->vendor_name ?: 'Vendor not assigned')->unique()->sort()->values()->all(),
+            'loc' => $all->map(fn ($c) => $c->destination())->filter()->unique()->sort()->values()->all(),
+            'with' => $all->reject(fn ($c) => in_array($c->status, ['closed', 'cancelled', 'rejected'], true))->map(fn ($c) => $c->pendingWith())->filter()->unique()->sort()->values()->all(),
+        ];
+
+        return view('admin.btc.pages.dashboard', $d + ['scope' => $scope, 'links' => $links, 'notes' => $notes, 'opts' => $opts, 'queue' => $queue, 'work' => $workRows,
+            'total' => $all->count(), 'shown' => $cases->count(), 'canExport' => $user->can('btc.export') || $user->can('btc.admin') || $user->hasRole('Super Admin'),
+            'isSuper' => (bool) $user->hasRole('Super Admin'),
+            'byStatus' => collect(array_keys(config('btc.statuses')))->mapWithKeys(fn ($st) => [$st => $cases->where('status', $st)->count()])
                 ->filter(fn ($n, $st) => $n > 0 || ! in_array($st, ['dms_processed', 'checked', 'with_treasury', 'dept_approved'], true)),
         ]);
     }
@@ -119,11 +115,31 @@ class BtcPagesController extends Controller
             $q->where(fn ($w) => $w->where('case_no', 'like', "%{$s}%")->orWhere('emp_code', 'like', "%{$s}%")->orWhere('emp_name', 'like', "%{$s}%")
                 ->orWhere('vendor_name', 'like', "%{$s}%")->orWhere('bill_no', 'like', "%{$s}%")->orWhere('booking_ref', 'like', "%{$s}%")->orWhere('nova_document_id', 'like', "%{$s}%"));
         }
+        $this->dashboardSet($q, $request);   // BTC-DASH-58: drill-down from the dashboard
         $rows = $q->orderByDesc('id')->paginate(\App\Support\BtcPerPage::of())->withQueryString();
         $depts = $this->cases()->whereNotNull('department_id')->distinct()->orderBy('department_name')->pluck('department_name', 'department_id');
         $since = BtcCase::stageSince($rows->pluck('id')->all());   // BTC-REQTYPE-01: pending days
 
         return view('admin.btc.pages.register', compact('rows', 'depts', 'since'));
+    }
+
+    /** BTC-DASH-58: a dashboard drill-down (?set=... and the dashboard's filters) limits the register to those cases. */
+    private function dashboardSet($q, Request $request): void
+    {
+        if (! $request->filled('set') && ! $request->filled('dash')) {
+            return;
+        }
+        [, $all] = \App\Services\Btc\BtcDashboard::scoped(auth()->user());
+        $since = \App\Services\Btc\BtcDashboard::stageSince($all);
+        [$cases] = \App\Services\Btc\BtcDashboard::filter($all, $request, $since);
+        $set = (string) $request->input('set', '');
+        if ($set === 'dup_invoice') {
+            $ids = $cases->filter(fn ($c) => $c->bill_no)->groupBy(fn ($c) => mb_strtolower(trim((string) ($c->vendor_gstin ?: $c->vendor_name)).'|'.trim((string) $c->bill_no)))
+                ->filter(fn ($g) => $g->count() > 1)->flatten(1)->pluck('id')->all();
+        } else {
+            $ids = $cases->filter(fn ($c) => $set === '' || \App\Services\Btc\BtcDashboard::inSet($c, $set, $since))->pluck('id')->all();
+        }
+        $q->whereIn('id', $ids ?: [0]);
     }
 
     public function registerExport(Request $request)
@@ -142,6 +158,8 @@ class BtcPagesController extends Controller
             $q->where(fn ($w) => $w->where('case_no', 'like', "%{$s}%")->orWhere('emp_code', 'like', "%{$s}%")->orWhere('emp_name', 'like', "%{$s}%")
                 ->orWhere('vendor_name', 'like', "%{$s}%")->orWhere('bill_no', 'like', "%{$s}%")->orWhere('booking_ref', 'like', "%{$s}%")->orWhere('nova_document_id', 'like', "%{$s}%"));
         }
+
+        $this->dashboardSet($q, $request);
 
         return $this->registerDownload($q, 'btc_request_register_');
     }
