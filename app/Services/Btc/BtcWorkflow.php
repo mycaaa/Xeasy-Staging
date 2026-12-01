@@ -35,6 +35,9 @@ class BtcWorkflow
         'submit' => [['draft'], null, null],
         'manager_approve' => [['pending_manager'], 'manager', null],
         'manager_reject' => [['pending_manager'], 'manager', 'rejected'],
+        // BTC-MGR-RET-01 (1 Dec 2026, testing point 60): the manager sends the request back to the requester to correct
+        // and submit again (it becomes a draft again, with the reason)
+        'manager_return' => [['pending_manager'], 'manager', 'draft'],
         // BTC-REQ-05 (16 Nov 2026): admin booking queue - the BTC admin confirms, changes or cancels the booking
         'confirm_booking' => [['booking_requested'], 'btc.booking', 'booked'],
         'modify_booking' => [['booked'], 'btc.booking', null],
@@ -176,7 +179,7 @@ class BtcWorkflow
     }
 
     /** BTC-SOD-01: the steps a person may never take on a request that is his own (as employee or as the one who raised it). */
-    public const NOT_ON_OWN = ['manager_approve', 'manager_reject', 'class_approve', 'class_reject', 'adv_fin_approve', 'adv_fin_reject', 'adv_instruct', 'advance_paid',
+    public const NOT_ON_OWN = ['manager_approve', 'manager_reject', 'manager_return', 'class_approve', 'class_reject', 'adv_fin_approve', 'adv_fin_reject', 'adv_instruct', 'advance_paid',
         'verify1', 'verify1_return', 'verify1_reject', 'focus_entry', 'fin_approve', 'fin_return', 'fin_reject', 'pay_instruct', 'pay',
         'waive_document', 'release_hold'];
 
@@ -224,6 +227,50 @@ class BtcWorkflow
         return false;
     }
 
+    /** BTC-MGR-RET-01: the request details the requester may correct after the manager returned the request. */
+    private function applyCorrection(BtcCase $c, array $d): void
+    {
+        $text = ['purpose' => 500, 'location' => 150, 'travel_from' => 100, 'travel_to' => 100, 'request_remarks' => 500, 'guests' => 500];
+        foreach ($text as $k => $max) {
+            if (array_key_exists($k, $d) && Schema::hasColumn('btc_cases', $k)) {
+                $v = trim((string) $d[$k]);
+                if ($k === 'purpose' && $v === '') {
+                    throw new RuntimeException('The purpose cannot be empty.');
+                }
+                $c->{$k} = $v === '' ? null : mb_substr($v, 0, $max);
+            }
+        }
+        foreach (['service_from', 'service_to', 'travel_date', 'return_date'] as $k) {
+            if (array_key_exists($k, $d) && Schema::hasColumn('btc_cases', $k)) {
+                $v = trim((string) $d[$k]);
+                if ($v !== '' && ! preg_match('/^\d{4}-\d{2}-\d{2}$/', $v)) {
+                    throw new RuntimeException('Give the dates as dates.');
+                }
+                $c->{$k} = $v === '' ? null : $v;
+            }
+        }
+        if ($c->service_from && $c->service_to && (string) $c->service_to < (string) $c->service_from) {
+            throw new RuntimeException('The "to" date cannot be before the "from" date.');
+        }
+        if ($c->travel_date && $c->return_date && (string) $c->return_date < (string) $c->travel_date) {
+            throw new RuntimeException('The return date cannot be before the travel date.');
+        }
+        if (array_key_exists('estimated_amount', $d) && $d['estimated_amount'] !== '' && $d['estimated_amount'] !== null) {
+            $v = (float) $d['estimated_amount'];
+            if ($v < 0 || $v > 9999999.99) {
+                throw new RuntimeException('Give a valid estimated amount.');
+            }
+            $c->estimated_amount = round($v, 2);
+        }
+        if (array_key_exists('pax_count', $d) && $d['pax_count'] !== '' && Schema::hasColumn('btc_cases', 'pax_count')) {
+            $n = (int) $d['pax_count'];
+            if ($n < 1 || $n > 500) {
+                throw new RuntimeException('Give the number of persons (1 or more).');
+            }
+            $c->pax_count = $n;
+        }
+    }
+
     public function act(BtcCase $c, string $action, array $d, $user): BtcCase
     {
         if (! isset(self::ACTIONS[$action])) {
@@ -253,6 +300,12 @@ class BtcWorkflow
 
         switch ($action) {
             case 'submit':
+                // BTC-MGR-RET-01: a request returned by the manager is corrected here and goes back for approval
+                if ($c->isReturnedForCorrection()) {
+                    $this->applyCorrection($c, $d);
+                    $c->manager_action_at = null;
+                    $c->manager_remark = null;
+                }
                 $to = self::next($c->route, 'submit');
                 // BTC-REQ-03: an employee's own admin-booking request is approved by the reporting manager first;
                 // one raised by the BTC admin goes straight to the booking queue
@@ -522,6 +575,16 @@ class BtcWorkflow
                 $c->advance_refund_on = $d['advance_refund_on'] ?? $now->toDateString();
                 $remark = trim('Refund Rs '.number_format($amt, 2).' received'.($remark ? " - {$remark}" : ''));
                 $to = $old;
+                break;
+            case 'manager_return':   // BTC-MGR-RET-01
+                if ($remark === '') {
+                    throw new RuntimeException('Write what the requester has to correct.');
+                }
+                $c->manager_action_at = $now;
+                $c->manager_remark = mb_substr($remark, 0, 500);
+                if ($c->route === 'admin_booking') {
+                    $c->booking_status = null;
+                }
                 break;
             case 'manager_reject':
                 if ($remark === '') {

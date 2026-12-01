@@ -146,8 +146,8 @@ class BtcController extends Controller
             $ap = (string) $request->input('ap', 'pending');
             match ($ap) {
                 'approved' => $q->where($did(['manager_approve', 'dept_approve'])),
-                'rejected' => $q->where($did(['manager_reject', 'dept_reject', 'dept_return'])),
-                'all' => $q->where(fn ($w) => $w->where($pending)->orWhere($did(['manager_approve', 'dept_approve', 'manager_reject', 'dept_reject', 'dept_return']))),   // old HOD steps kept for history
+                'rejected' => $q->where($did(['manager_reject', 'manager_return', 'dept_reject', 'dept_return'])),   // BTC-MGR-RET-01
+                'all' => $q->where(fn ($w) => $w->where($pending)->orWhere($did(['manager_approve', 'dept_approve', 'manager_reject', 'manager_return', 'dept_reject', 'dept_return']))),   // old HOD steps kept for history
                 default => $q->where($pending),
             };
         } elseif ($tab === 'documents') {
@@ -507,6 +507,8 @@ class BtcController extends Controller
             // BTC-REVIEW-01 (1 Dec 2026, testing point 60): the approval Review window - persons named on the request (the
             // requester only when chosen), request type, place, dates and who raised it
             'review' => $this->reviewData($c),
+            // BTC-MGR-RET-01: returned by the manager for correction - who and why
+            'correction' => $c->isReturnedForCorrection() ? ['remark' => $c->manager_remark, 'by' => $name($c->manager_id), 'at' => optional($c->manager_action_at)->format('d-m-Y H:i')] : null,
         ]);
     }
 
@@ -566,7 +568,7 @@ class BtcController extends Controller
             'destination' => $c->destination(), 'service' => $c->serviceDates(), 'nights' => $nights,
             'raised_at' => optional($c->created_at)->format('d-m-Y H:i'),
             'raised_by' => trim($c->emp_code.' - '.$c->emp_name), 'department' => $c->department_name,
-            'return_supported' => false];   // manager "return for correction" is not a step of the BTC flow (flagged for confirmation)
+            'return_supported' => true];   // BTC-MGR-RET-01 (1 Dec 2026): confirmed - the manager may return the request for correction
     }
 
     /** BTC-V2: "name, dd-mm-yyyy hh:mm" for who did a step. */

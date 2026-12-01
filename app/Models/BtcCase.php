@@ -40,6 +40,9 @@ class BtcCase extends Model
 
     public function statusLabel(): string
     {
+        if ($this->isReturnedForCorrection()) {   // BTC-MGR-RET-01
+            return 'Returned for correction (by manager)';
+        }
         // BTC-CANCEL-01 (25 Nov 2026, testing point 16): a cancelled request says who cancelled it, on every screen
         if ($this->status === 'cancelled' && ($by = $this->cancelledBy())) {
             return 'Cancelled by '.$by;
@@ -51,7 +54,7 @@ class BtcCase extends Model
     /** BTC-UI-01: colour family of the status pill (wait / admin / fin / done / back / stop / draft). */
     public function statusTone(): string
     {
-        return $this->on_hold ? 'back' : (string) config('btc.status_tones.'.$this->status, 'stop');
+        return $this->on_hold || $this->isReturnedForCorrection() ? 'back' : (string) config('btc.status_tones.'.$this->status, 'stop');
     }
 
     /** BTC-UI-01: the status as a pill (label in words, colour by family). */
@@ -173,6 +176,15 @@ class BtcCase extends Model
         $from = $since ? \Carbon\Carbon::parse($since) : ($this->updated_at ?: $this->created_at);
 
         return $from ? (int) $from->startOfDay()->diffInDays(now()->startOfDay()) : null;
+    }
+
+    /**
+     * BTC-MGR-RET-01 (1 Dec 2026, testing point 60): the reporting manager sent the request back for correction - it is a
+     * draft again (the requester corrects and submits it), with the manager's reason in manager_remark.
+     */
+    public function isReturnedForCorrection(): bool
+    {
+        return $this->status === 'draft' && ! empty($this->manager_action_at) && (string) $this->manager_remark !== '';
     }
 
     public function categoryLabel(): string
@@ -315,6 +327,10 @@ class BtcCase extends Model
     /** BTC-REQ-04: who the case is waiting for now. */
     public function pendingWith(): string
     {
+        if ($this->isReturnedForCorrection()) {
+            return 'Requester (correction)';
+        }
+
         return match ($this->status) {
             'draft' => 'Requester (draft)',
             'pending_manager' => 'Reporting manager',
@@ -345,6 +361,9 @@ class BtcCase extends Model
     /** BTC-MYREQ-01 (testing point 32): one-word stage for the requester's screen (config btc.short_status). */
     public function shortStatus(): string
     {
+        if ($this->isReturnedForCorrection()) {
+            return 'Returned';
+        }
         return (string) config('btc.short_status.'.$this->status, 'Pending');
     }
 
@@ -353,6 +372,9 @@ class BtcCase extends Model
     {
         if (in_array($this->status, ['closed', 'rejected', 'cancelled'], true)) {
             return '';
+        }
+        if ($this->isReturnedForCorrection()) {
+            return $viewerIsRequester ? 'You' : 'Employee';
         }
         $d = $this->status === 'booked'
             ? ($this->route === 'admin_booking' ? 'Admin' : 'Requester')

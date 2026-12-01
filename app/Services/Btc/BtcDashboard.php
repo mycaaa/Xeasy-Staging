@@ -27,7 +27,7 @@ class BtcDashboard
     public const STAGES = [
         'pending_manager' => ['Manager approval', 'requests', 'btc.index', ['tab' => 'approvals'], 'Reporting manager'],
         'class_approval' => ['Higher class - manager approval', 'requests', 'btc.index', ['tab' => 'approvals'], 'Reporting manager'],
-        'returned' => ['Returned for correction', 'requests', 'btc.register', ['status' => 'returned'], 'Requester'],
+        'returned' => ['Returned for correction', 'requests', 'btc.register', ['set' => 'returned'], 'Requester'],
         'booking_requested' => ['Admin booking', 'requests', 'btc.booking', [], 'BTC Admin'],
         'advance_requested' => ['Advance approval / payment', 'advance requests', 'btc.advance-approval', [], 'Finance (advance)'],
         'advance_paid' => ['Bill submission (advance paid)', 'requests', 'btc.register', ['status' => 'advance_paid'], 'Requester'],
@@ -52,9 +52,16 @@ class BtcDashboard
     {
         $scope = BtcDashboardScope::for($user);
         $all = BtcDashboardScope::apply(BtcCase::query()->where('company_id', (int) session('company_id', 1)), $scope)
-            ->where('status', '!=', 'draft')->get();
+            // drafts are left out, except a request the manager returned for correction (BTC-MGR-RET-01)
+            ->where(fn ($w) => $w->where('status', '!=', 'draft')->orWhere(fn ($x) => $x->whereNotNull('manager_action_at')->whereNotNull('manager_remark')))->get();
 
         return [$scope, $all];
+    }
+
+    /** BTC-MGR-RET-01: the stage a case is at - a request returned by the manager counts as "returned for correction". */
+    public static function stageKey(BtcCase $c): string
+    {
+        return $c->isReturnedForCorrection() ? 'returned' : (string) $c->status;
     }
 
     public static function basisDate(BtcCase $c, string $basis): ?string
@@ -167,7 +174,7 @@ class BtcDashboard
             if ($cats && ! in_array((string) $c->category, $cats, true)) {
                 return false;
             }
-            if ($stages && ! in_array((string) $c->status, $stages, true)) {
+            if ($stages && ! in_array(self::stageKey($c), $stages, true)) {
                 return false;
             }
             if ($locs && ! in_array($c->destination(), $locs, true)) {
@@ -224,7 +231,8 @@ class BtcDashboard
             'paid' => $live && (float) $c->paid_amount > 0,
             'adv_out' => $live && $c->advanceFigures()['balance'] > 0.5,
             'adv_paid' => $live && $c->advanceFigures()['paid'] > 0,
-            'overdue' => $open && isset(self::STAGES[$c->status]) && $age() > BtcNotifier::slaDays($c->status),
+            'overdue' => $open && isset(self::STAGES[self::stageKey($c)]) && $age() > BtcNotifier::slaDays(self::stageKey($c)),
+            'returned' => $open && self::stageKey($c) === 'returned',
             'awaited' => $live && in_array($c->status, ['booked', 'advance_paid'], true) && ! $billed,
             'open' => $open,
             'closed' => $live && in_array($c->status, self::CLOSED, true),
@@ -242,9 +250,9 @@ class BtcDashboard
         $open = $live->reject(fn ($c) => in_array($c->status, self::CLOSED, true));
         $adv = $live->mapWithKeys(fn ($c) => [$c->id => $c->advanceFigures()]);
         $age = fn ($c) => isset($since[$c->id]) ? (int) $since[$c->id]->copy()->startOfDay()->diffInDays(now()->startOfDay()) : 0;
-        $sla = fn ($c) => BtcNotifier::slaDays((string) $c->status);
+        $sla = fn ($c) => BtcNotifier::slaDays(self::stageKey($c));
         $unpaid = $live->filter(fn ($c) => $c->bill_no && ! in_array($c->status, self::CLOSED, true));
-        $overdue = $open->filter(fn ($c) => isset(self::STAGES[$c->status]) && $age($c) > $sla($c));
+        $overdue = $open->filter(fn ($c) => isset(self::STAGES[self::stageKey($c)]) && $age($c) > $sla($c));
 
         $kpi = [
             'value' => $live->sum(fn ($c) => self::value($c)),
@@ -266,7 +274,7 @@ class BtcDashboard
         // stage-wise pendency (open stages, workflow order)
         $stages = [];
         foreach (self::STAGES as $st => [$label, $unit, $route, $params, $role]) {
-            $g = $open->where('status', $st);
+            $g = $open->filter(fn ($c) => self::stageKey($c) === $st);
             if ($g->isEmpty()) {
                 $stages[] = ['key' => $st, 'label' => $label, 'unit' => $unit, 'count' => 0, 'value' => 0, 'overdue' => 0, 'with' => $role, 'oldest' => null, 'url' => self::url($route, $params), 'sla' => BtcNotifier::slaDays($st)];
 
@@ -309,11 +317,11 @@ class BtcDashboard
         $ex = function (string $label, Collection $g, string $role, string $sev, string $url) use ($age) {
             return ['label' => $label, 'count' => $g->count(), 'oldest' => $g->isEmpty() ? null : $g->max(fn ($c) => $age($c)), 'role' => $role, 'sev' => $sev, 'url' => $url];
         };
-        $over = fn (array $sts) => $open->filter(fn ($c) => in_array($c->status, $sts, true) && $age($c) > $sla($c));
+        $over = fn (array $sts) => $open->filter(fn ($c) => in_array(self::stageKey($c), $sts, true) && $age($c) > $sla($c));
         $dupKeys = $live->filter(fn ($c) => $c->bill_no)->groupBy(fn ($c) => mb_strtolower(trim((string) ($c->vendor_gstin ?: $c->vendor_name)).'|'.trim((string) $c->bill_no)))->filter(fn ($g) => $g->count() > 1);
         $dups = $dupKeys->flatten(1);
         $exceptions = [
-            $ex('Returned for correction', $open->where('status', 'returned'), 'Requester', 'medium', route('btc.register', ['status' => 'returned'])),
+            $ex('Returned for correction', $open->filter(fn ($c) => self::stageKey($c) === 'returned'), 'Requester', 'medium', route('btc.register', ['set' => 'returned'])),
             $ex('Admin booking overdue', $over(['booking_requested']), 'BTC Admin', 'high', route('btc.booking')),
             $ex('Advance outstanding beyond '.(int) config('btc.advance_settle_days', 30).' days', $live->filter(fn ($c) => $adv[$c->id]['balance'] > 0.5 && $c->advance_paid_on && Carbon::parse($c->advance_paid_on)->diffInDays(now()) > (int) config('btc.advance_settle_days', 30)), 'Requester / Finance', 'high', route('btc.advances', ['show' => 'outstanding'])),
             $ex('Bill submission pending (over the stage time)', $over(['booked', 'advance_paid']), 'Requester / Admin', 'medium', route('btc.register', ['set' => 'awaited'])),

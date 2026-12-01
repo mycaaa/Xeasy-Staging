@@ -143,7 +143,7 @@ $(function () {
         // Return for correction: not a step of the manager approval in the BTC flow - kept visible, flagged for confirmation
         return `${approve ? `<button type="button" class="btn btn-sm rv-approve" data-rv-act="${approve}"><i class="ri-check-line"></i> ${isClass ? 'Approve higher class' : 'Approve'}</button>` : ''}
             ${reject ? `<button type="button" class="btn btn-sm btn-outline-danger" data-rv-act="${reject}"><i class="ri-close-line"></i> ${isClass ? 'Do not approve' : 'Reject'}</button>` : ''}
-            ${approve && !isClass ? `<span title="Return for correction is not part of the manager approval yet - awaiting confirmation"><button type="button" class="btn btn-sm btn-outline-primary" disabled><i class="ri-arrow-go-back-line"></i> Return for correction</button></span>` : ''}
+            ${a.includes('manager_return') ? `<button type="button" class="btn btn-sm btn-outline-primary" data-rv-act="manager_return"><i class="ri-arrow-go-back-line"></i> Return for correction</button>` : ''}
             ${!approve && !reject ? '<span class="small text-muted">No approval action is open for you on this request.</span>' : ''}
             <button type="button" class="btn btn-sm btn-outline-secondary ms-auto" data-bs-dismiss="modal">Close</button>`;
     }
@@ -163,7 +163,7 @@ $(function () {
     $('#btcReviewModal').on('click', '.rv-tabs button', function () { if (data) show($(this).data('rv')); });
     $('#btcReviewModal').on('click', '[data-rv-act]', function () {
         const act = $(this).data('rv-act'), c = data.case, r = data.review || {};
-        const isReject = act === 'manager_reject' || act === 'class_reject';
+        const isReject = act === 'manager_reject' || act === 'class_reject', isReturn = act === 'manager_return';
         let html = '';
         if (act === 'manager_approve' && c.route === 'employee_advance' && Number(c.advance_amount) > 0) {
             html += `<label class="form-label small mb-1" for="rvAdv">Advance approved ₹ (requested ₹${inr(c.advance_amount)})</label><input id="rvAdv" type="number" step="0.01" min="0" max="${Number(c.advance_amount)}" class="form-control form-control-sm mb-2" value="${Number(c.advance_amount)}">`;
@@ -171,12 +171,13 @@ $(function () {
         if (act === 'manager_approve' && c.route === 'admin_booking' && BOOKING_TYPE_CATS.includes(c.category)) {
             html += `<label class="form-label small mb-1" for="rvBt">Booking type <span class="text-danger">*</span></label><select id="rvBt" class="form-select form-select-sm mb-2"><option value="">— choose —</option>${Object.entries(BOOKING_TYPES).map(([k, l]) => `<option value="${k}" ${c.booking_type === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
         }
-        html += `<label class="form-label small mb-1" for="rvRemark">Remark${isReject ? ' <span class="text-danger">*</span> (reason)' : ' (optional)'}</label><textarea id="rvRemark" rows="2" maxlength="500" class="form-control form-control-sm"></textarea>`;
-        Swal.fire({title: (isReject ? (act === 'class_reject' ? 'Do not approve the higher class' : 'Reject') : (act === 'class_approve' ? 'Approve the higher class' : 'Approve')) + ' ' + c.case_no + '?',
-            html: `<div class="text-start">${html}</div>`, showCancelButton: true, confirmButtonText: isReject ? 'Reject' : 'Approve', confirmButtonColor: isReject ? '#dc3545' : '#15648C', focusConfirm: false,
+        if (isReturn) html += '<div class="small text-muted mb-2">The request goes back to the requester as a draft to correct and submit again; it then comes back to you.</div>';
+        html += `<label class="form-label small mb-1" for="rvRemark">${isReturn ? 'What should be corrected <span class="text-danger">*</span>' : 'Remark' + (isReject ? ' <span class="text-danger">*</span> (reason)' : ' (optional)')}</label><textarea id="rvRemark" rows="2" maxlength="500" class="form-control form-control-sm"></textarea>`;
+        Swal.fire({title: (isReturn ? 'Return for correction' : (isReject ? (act === 'class_reject' ? 'Do not approve the higher class' : 'Reject') : (act === 'class_approve' ? 'Approve the higher class' : 'Approve'))) + ' ' + c.case_no + '?',
+            html: `<div class="text-start">${html}</div>`, showCancelButton: true, confirmButtonText: isReturn ? 'Return for correction' : (isReject ? 'Reject' : 'Approve'), confirmButtonColor: isReject ? '#dc3545' : '#15648C', focusConfirm: false,
             preConfirm: () => {
                 const remark = ($('#rvRemark').val() || '').trim();
-                if (isReject && !remark) { Swal.showValidationMessage('Give the reason.'); return false; }
+                if ((isReject || isReturn) && !remark) { Swal.showValidationMessage(isReturn ? 'Write what should be corrected.' : 'Give the reason.'); return false; }
                 if ($('#rvBt').length && !$('#rvBt').val()) { Swal.showValidationMessage('Choose the booking type.'); return false; }
                 const fd = new FormData(); fd.append('action', act); fd.append('remark', remark);
                 if ($('#rvAdv').length) fd.append('advance_approved', $('#rvAdv').val());
