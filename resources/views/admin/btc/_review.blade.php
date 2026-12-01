@@ -3,6 +3,7 @@
      approval buttons stay at the bottom. Same data and actions as before (btc/case/{id} and btc/case/{id}/act). --}}
 <style>
     #btcReviewModal .modal-content { border-radius: 14px; overflow: hidden; font-family: Inter, system-ui, -apple-system, "Segoe UI", sans-serif; }   /* the BTC screens' font (the page body is serif) */
+    #btcReviewModal h5, #btcReviewModal h6, #btcReviewModal .btn, #btcReviewModal button { font-family: inherit; }
     #btcReviewModal .rv-approve { background: #15648C; border-color: #15648C; color: #fff; font-weight: 600; }
     #btcReviewModal .rv-approve:hover, #btcReviewModal .rv-approve:focus { background: #0f4f70; border-color: #0f4f70; color: #fff; }
     #btcReviewModal .rv-head { display: flex; align-items: center; gap: 10px; padding: 12px 18px; border-bottom: 1px solid #e8edf3; background: #fff; }
