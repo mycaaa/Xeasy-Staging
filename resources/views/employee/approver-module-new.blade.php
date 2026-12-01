@@ -502,7 +502,7 @@ $(function(){
             <td class="text-end ${diffClass}">${diffText}</td>
             <td class="remark-col" style="min-width:140px;max-width:240px;">${vRmkContent}</td>
             <td class="text-end">${ed?`<input type="number" class="form-control form-control-sm amt-input aa" value="${aa}" min="0">`:'₹'+fa(aa)}</td>
-            <td>${ed?`<input type="text" class="form-control form-control-sm amt-input ar" value="${e(d.ApprTRemark||d.ApprRemark||'')}" placeholder="Remark" aria-label="Remark">`:e(d.ApprTRemark||d.ApprRemark||'-')}</td>
+            <td>${ed?`<input type="text" class="form-control form-control-sm amt-input ar" value="${e(d.ApprTRemark||d.ApprRemark||'')}" placeholder="Reason, if amount changed" aria-label="Remark">`:e(d.ApprTRemark||d.ApprRemark||'-')}</td>
             <td class="remark-col" style="min-width:130px;max-width:220px;">${empRmkContent}</td>
             <td class="text-center claim-status-cell">${isA?'<span class="badge bg-success">Done</span>':'<span class="badge bg-warning text-dark">Pending</span>'}</td>
             <td class="text-center">${ed?`<button class="btn btn-sm ${isA?'btn-outline-success':'btn-primary'} rounded-pill px-3 approve-one" data-expid="${e(eid)}" data-empid="${e(empId)}" data-month="${e(cM)}" title="${isA?'Update the approved amount (until final submit)':'Approve'}"><i class="${isA?'ri-refresh-line':'ri-check-line'}"></i></button>`:''}</td></tr>` + paxRowHtml;
@@ -590,10 +590,16 @@ $(function(){
         const basis=cAmt>0?cAmt:vAmt;
         if(aprCapCheck($r.find('.aa'))||(basis>0&&amt>basis+0.009)){return fail('Not allowed','The approved amount (₹'+amt.toFixed(2)+') cannot be more than the '+(cAmt>0?'claimed':'verified')+' amount (₹'+basis.toFixed(2)+').','.aa');}
         // a ₹0 disallowance, or any amount different from the verified amount, needs a reason
-        const noReason=!rmk.trim()||['ok','okay','approved','done','na','n/a','-','.','yes'].includes(rmk.trim().toLowerCase());
-        const refAmt=APPR_IS_VVNR?cAmt:vAmt;
+        // APPR-REMARK-WORD-01 (testing point 54): same words as the server (StageCap::hasReason); a remark such as
+        // "Approved" is there but does not say why, so the message says so instead of only "Please enter a remark".
+        // A claim not verified yet (verified ₹0) is compared with the claimed amount, as the server does.
+        const rt=rmk.trim();
+        const noReason=rt.length<3||['ok','okay','approved','verified','done','na','n/a','-','.','yes'].includes(rt.toLowerCase());
+        const refAmt=APPR_IS_VVNR?cAmt:(vAmt>0?vAmt:cAmt);
+        const refWhat=APPR_IS_VVNR||!(vAmt>0)?'claimed':'verified';
         if((amt===0||Math.abs(amt-refAmt)>0.009)&&noReason){
-            return fail('Remark Required',amt===0?'Enter the reason for disallowing this claim (₹0).':'The approved amount (₹'+amt.toFixed(2)+') is different from the '+(APPR_IS_VVNR?'claimed':'verified')+' amount (₹'+refAmt.toFixed(2)+'). Please enter a remark.','.ar');
+            const why=rt!==''?' The remark "'+rt+'" does not count as a reason: words such as Approved, OK, Done or Verified do not say why the amount was changed. Please write the reason, for example "Hotel above eligibility" or "No bill for the extra amount".':' Please enter the reason in the remark.';
+            return fail('Reason required',(amt===0?'You are approving ₹0 (disallowing this claim).':'The approved amount (₹'+amt.toFixed(2)+') is different from the '+refWhat+' amount (₹'+refAmt.toFixed(2)+').')+why,'.ar');
         }
         $r.removeClass('table-danger');
         $b.prop('disabled',true).html('<i class="ri-loader-4-line rotating"></i>');

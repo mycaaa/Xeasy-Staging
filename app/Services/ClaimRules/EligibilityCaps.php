@@ -205,7 +205,7 @@ class EligibilityCaps
             return null;
         }
 
-        return $what.'. Please enter the reason in the verified remark, or reduce the verified amount.';
+        return $what.'. Please enter the reason in the verified remark, or reduce the verified amount.'.StageCap::notAReasonNote($reason);
     }
 
     /** City tier A/B/C from the company city master (same rule as the save: unknown city = C). */

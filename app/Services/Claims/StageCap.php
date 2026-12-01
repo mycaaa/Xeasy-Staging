@@ -41,6 +41,21 @@ class StageCap
         return $b > 0 ? $b : null;
     }
 
+    /**
+     * APPR-REMARK-WORD-01 (testing point 54): when a remark was written but is one of the words that do not count
+     * as a reason ("Approved", "OK", "Done" ...), say so - the screen otherwise looks as if the remark was ignored.
+     */
+    public static function notAReasonNote(?string $remark): string
+    {
+        $r = trim((string) $remark);
+        if ($r === '' || self::hasReason($r)) {
+            return '';
+        }
+
+        return ' The remark "'.mb_substr($r, 0, 40).'" does not count as a reason: words such as Approved, OK, Done or Verified'
+            .' do not say why. Please write the reason, for example "Hotel above eligibility" or "No bill for the extra amount".';
+    }
+
     public static function hasReason(?string $remark): bool
     {
         $r = strtolower(trim((string) $remark));
@@ -109,7 +124,7 @@ class StageCap
         }
 
         return 'The '.$label.' amount ('.number_format($new, 2).') is more than the '.$what.' amount ('
-            .number_format($basis, 2).'). Please enter the reason in the remark, or reduce the amount.';
+            .number_format($basis, 2).'). Please enter the reason in the remark, or reduce the amount.'.self::notAReasonNote($remark);
     }
 
     /**
@@ -143,7 +158,7 @@ class StageCap
         $what = ((float) ($claim->VerifyTAmt ?? 0)) > 0 ? 'verified' : 'claimed';
 
         return 'The approved amount ('.number_format($new, 2).') is less than the '.$what.' amount ('
-            .number_format($basis, 2).'). Please enter the reason for the cut in the remark.';
+            .number_format($basis, 2).'). Please enter the reason for the cut in the remark.'.self::notAReasonNote($remark);
     }
 
     /**

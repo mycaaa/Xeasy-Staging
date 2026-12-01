@@ -1397,8 +1397,16 @@
         // APPR-CAP-02: the ceiling is the claimed amount (the approver may raise a cut verified amount up to it, never above)
         const basis = cAmt > 0 ? cAmt : vAmt;
         if(basis > 0 && amt > basis + 0.009){ return fail('Not allowed', 'The approved amount (' + amt.toFixed(2) + ') cannot be more than the ' + (cAmt > 0 ? 'claimed' : 'verified') + ' amount (' + basis.toFixed(2) + ').', '.aa'); }
-        const refAmt = activeCompany === 'vvnr' ? cAmt : vAmt;   // VVNR-18NOV-03
-        if(Math.abs(amt - refAmt) > 0.009 && !rmk.trim()){ return fail('Remark Required', 'Since approved amount differs from ' + (activeCompany === 'vvnr' ? 'claimed' : 'verified') + ', please enter a remark.', '.ar'); }
+        // APPR-REMARK-WORD-01 (point 54): a claim not verified yet (verified 0) is compared with the claimed amount; a
+        // remark such as "Approved" does not count as a reason (same words as the server, StageCap::hasReason)
+        const refAmt = activeCompany === 'vvnr' ? cAmt : (vAmt > 0 ? vAmt : cAmt);   // VVNR-18NOV-03
+        const refWhat = activeCompany === 'vvnr' || !(vAmt > 0) ? 'claimed' : 'verified';
+        const rt = rmk.trim();
+        const noReason = rt.length < 3 || ['ok','okay','approved','verified','done','na','n/a','-','.','yes'].includes(rt.toLowerCase());
+        if(Math.abs(amt - refAmt) > 0.009 && noReason){
+            return fail('Reason required', 'The approved amount (' + amt.toFixed(2) + ') is different from the ' + refWhat + ' amount (' + refAmt.toFixed(2) + ').'
+                + (rt !== '' ? ' The remark "' + rt + '" does not count as a reason: words such as Approved, OK, Done or Verified do not say why the amount was changed. Please write the reason, for example "Hotel above eligibility".' : ' Please enter the reason in the remark.'), '.ar');
+        }
         const approveClaimUrl = (activeRoutes && activeRoutes.approveClaim) ? activeRoutes.approveClaim : (rmApproverRoutes ? rmApproverRoutes.approveClaim : null);
         if(!approveClaimUrl){ return fail('Error', 'Approve claim route not configured.'); }
         $r.removeClass('table-danger');
