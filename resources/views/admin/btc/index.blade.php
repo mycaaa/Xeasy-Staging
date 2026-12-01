@@ -45,21 +45,26 @@
             @endif
             <form class="btc-filters" id="btcFilters" autocomplete="off">
                 <div class="btc-f btc-f--search"><label for="btcSearch">Search</label>
-                    <div class="btc-search"><i class="ri-search-line" aria-hidden="true"></i><input type="search" class="form-control form-control-sm" id="btcSearch" placeholder="Case ID, vendor, bill no., PNR"></div></div>
+                    <div class="btc-search"><i class="ri-search-line" aria-hidden="true"></i><input type="search" class="form-control form-control-sm" id="btcSearch" placeholder="Case ID, employee code or name, vendor, bill no., PNR"></div></div>
                 <div class="btc-f"><label for="btcFStatus">Status</label><select class="form-select form-select-sm" id="btcFStatus"><option value="">All</option>
                     @foreach (['Draft', 'Pending', 'Returned', 'Verified', 'Completed', 'Rejected', 'Cancelled'] as $st)<option>{{ $st }}</option>@endforeach</select></div>
+                <div class="btc-f"><label for="btcFType">Request type</label><select class="form-select form-select-sm" id="btcFType"><option value="">All request types</option>
+                    @foreach ((array) config('btc.route_choices') as $rk => $rv)<option value="{{ $rk }}">{{ $rv[0] }}</option>@endforeach</select></div>
                 <div class="btc-f"><label for="btcFWith">Pending with</label><select class="form-select form-select-sm" id="btcFWith"><option value="">All</option></select></div>
                 <div class="btc-f"><label for="btcFCat">Category</label><select class="form-select form-select-sm" id="btcFCat"><option value="">All</option>
                     @foreach (config('btc.categories') as $ck => $cv)<option value="{{ $ck }}">{{ $cv['label'] ?? $ck }}</option>@endforeach</select></div>
                 <div class="btc-f"><label for="btcFFrom">Raised from</label><input type="date" class="form-control form-control-sm" id="btcFFrom"></div>
                 <div class="btc-f"><label for="btcFTo">to</label><input type="date" class="form-control form-control-sm" id="btcFTo"></div>
                 <div class="btc-f btc-f--btns"><button type="submit" class="btn btn-sm btn-primary"><i class="ri-search-line"></i> Search</button>
-                    <button type="button" class="btn btn-sm btn-light" id="btcReset">Reset</button></div>
+                    <button type="button" class="btn btn-sm btn-light" id="btcReset">Reset</button>
+                    {{-- BTC-REQTYPE-01 (point 59): choose the columns (kept in this browser) --}}
+                    <div class="dropdown d-inline-block"><button type="button" class="btn btn-sm btn-light dropdown-toggle" data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-expanded="false"><i class="ri-layout-column-line"></i> Columns</button>
+                        <div class="dropdown-menu dropdown-menu-end p-2 small" id="btcCols" style="min-width:210px"></div></div></div>
             </form>
             <div class="btc-req-scroll">
                 <table class="table table-sm table-hover btc-table btc-req-table mb-0" data-own-sort>
-                    <thead><tr><th data-key="case_no" style="width:9rem">Case ID</th><th data-key="employee" class="btc-emp-col" style="width:11rem">Employee</th><th data-key="vendor">Vendor</th><th data-key="purpose" style="width:13rem">Purpose</th><th data-key="amount" style="width:8rem">Amount (₹)</th><th data-key="status" style="width:8.5rem">Status</th><th data-key="with" style="width:8rem">Pending with</th><th data-key="payment_state" style="width:10rem">Payment</th><th data-key="updated_ts" style="width:8rem">Last updated</th><th style="width:5rem">Action</th></tr></thead>
-                    <tbody id="btcRows"><tr><td colspan="10" class="text-center text-muted py-4">Loading…</td></tr></tbody>
+                    <thead><tr id="btcHead"></tr></thead>
+                    <tbody id="btcRows"><tr><td colspan="16" class="text-center text-muted py-4">Loading…</td></tr></tbody>
                 </table>
             </div>
             <div class="btc-pager">
@@ -164,6 +169,7 @@
 <datalist id="btcVendorNames">@foreach ($vendors as $v)<option value="{{ $v['name'] }}"></option>@endforeach</datalist>
 
 @include('admin.btc._casewin')
+@include('admin.btc._review')
 @endsection
 
 @push('scripts')
@@ -189,58 +195,104 @@ $(function () {
     let all = [], page = 1, sum = 'all';
     const OPEN = ['Draft', 'Pending', 'Returned', 'Verified'];
     const own = () => tab === 'mine' || tab === 'approvals';   // the requester / manager view: one-word labels
+    // BTC-REQTYPE-01 (1 Dec 2026, testing point 59): request type, estimate and advance requested apart, category,
+    // destination, service date, pending days; columns can be hidden (kept in this browser)
+    const COLS = [
+        {k: 'case_no', l: 'Case ID', w: '8.5rem', on: 1, fixed: 1},
+        {k: 'employee', l: 'Employee', w: '11rem', on: 1, emp: 1},
+        {k: 'rtype_label', l: 'Request type', w: '10.5rem', on: 1},
+        {k: 'category', l: 'Category', w: '7rem', on: 1},
+        {k: 'destination', l: 'Destination / location', w: '10rem', on: 1},
+        {k: 'service_ts', l: 'Service date', w: '8.5rem', on: 1},
+        {k: 'vendor', l: 'Vendor', w: '10rem', on: 1},
+        {k: 'purpose', l: 'Purpose', w: '11rem', on: 0},
+        {k: 'estimated', l: 'Estimated amount (₹)', w: '8rem', on: 1, num: 1},
+        {k: 'advance_req', l: 'Advance requested (₹)', w: '8rem', on: 1, num: 1},
+        {k: 'status', l: 'Status', w: '8rem', on: 1},
+        {k: 'with', l: 'Pending with', w: '8rem', on: 1},
+        {k: 'pending_days', l: 'Pending days', w: '5.5rem', on: 1, num: 1},
+        {k: 'payment_state', l: 'Payment status', w: '8.5rem', on: 1},
+        {k: 'updated_ts', l: 'Last updated', w: '8rem', on: 0},
+        {k: 'act', l: 'Action', w: '5.5rem', on: 1, fixed: 1, nosort: 1},
+    ];
+    const COL_KEY = 'xeasy.btc.req.cols';
+    let shown = (() => { try { const v = JSON.parse(localStorage.getItem(COL_KEY) || 'null'); if (Array.isArray(v)) return v; } catch (e) {} return COLS.filter(c => c.on).map(c => c.k); })();
+    const isOn = c => c.fixed || (shown.includes(c.k) && !(c.emp && tab === 'mine'));   // BTC-REQ-10: own requests - no employee column
+    $('#btcCols').html(COLS.filter(c => !c.fixed).map(c => `<label class="d-flex align-items-center gap-2 py-1"><input type="checkbox" class="form-check-input m-0" value="${c.k}" ${shown.includes(c.k) ? 'checked' : ''}>${esc(c.l)}</label>`).join('')
+        + '<button type="button" class="btn btn-link btn-sm p-0 mt-1" id="btcColsReset">Default columns</button>');
+    $('#btcCols').on('change', 'input', function () { shown = $('#btcCols input:checked').map((i, el) => el.value).get(); try { localStorage.setItem(COL_KEY, JSON.stringify(shown)); } catch (e) {} draw(); });
+    $('#btcCols').on('click', '#btcColsReset', function () { shown = COLS.filter(c => c.on).map(c => c.k); try { localStorage.removeItem(COL_KEY); } catch (e) {} $('#btcCols input').each(function () { this.checked = shown.includes(this.value); }); draw(); });
+    let sortKey = null, sortDir = 1;
+    function head() {
+        $('#btcHead').html(COLS.filter(isOn).map(c => `<th ${c.nosort ? '' : `data-key="${c.k}" class="btc-sortable" tabindex="0"`} style="width:${c.w}" ${sortKey === c.k ? `aria-sort="${sortDir === 1 ? 'ascending' : 'descending'}"` : ''}>${esc(c.l)}</th>`).join(''));
+        const w = COLS.filter(isOn).reduce((t, c) => t + parseFloat(c.w), 0);
+        $('.btc-req-table').css('min-width', Math.max(900, Math.round(w * 15)) + 'px');
+    }
     function load() {
-        $('#btcRows').html('<tr><td colspan="10" class="text-center text-muted py-4">Loading…</td></tr>');
+        $('#btcRows').html('<tr><td colspan="16" class="text-center text-muted py-4">Loading…</td></tr>');
         $.get('{{ route('btc.data') }}', {tab: tab, search: $('#btcSearch').val(), ap: $('#btcApFilter').val()}, function (r) {
             all = r.data || [];
             $('#btcApFilter').toggle(tab === 'approvals');
-            $('.btc-emp-col').toggle(tab !== 'mine');   // BTC-REQ-10: own requests - no employee column
             const withs = [...new Set(all.map(c => own() ? c.pending_dept : c.pending_with).filter(Boolean))].sort(), keep = $('#btcFWith').val();
             $('#btcFWith').html('<option value="">All</option>' + withs.map(w => `<option ${w === keep ? 'selected' : ''}>${esc(w)}</option>`).join(''));
             page = 1; draw();
         });
     }
     function filtered(skipSum) {
-        const st = $('#btcFStatus').val(), w = $('#btcFWith').val(), cat = $('#btcFCat').val(), f = $('#btcFFrom').val(), t = $('#btcFTo').val();
+        const st = $('#btcFStatus').val(), w = $('#btcFWith').val(), cat = $('#btcFCat').val(), f = $('#btcFFrom').val(), t = $('#btcFTo').val(), rt = $('#btcFType').val();
         return all.filter(c => (!st || c.short_status === st) && (!w || (own() ? c.pending_dept : c.pending_with) === w) && (!cat || c.category_key === cat)
+            && (!rt || c.rtype === rt)
             && (!f || (c.raised || '') >= f) && (!t || (c.raised || '') <= t)
             && (skipSum || sum === 'all' || (sum === 'open' ? OPEN.includes(c.short_status) : c.short_status === sum)));
     }
-    // BTC-GRID-02 (28 Nov 2026): click a heading to sort the whole list (again to reverse)
-    let sortKey = null, sortDir = 1;
+    // BTC-GRID-02 (28 Nov 2026): click a heading to sort the whole list (again to reverse); blanks always last
+    const NUMK = ['estimated', 'advance_req', 'pending_days', 'updated_ts'];
     const sortVal = (c, k) => k === 'status' ? (own() ? c.short_status : c.status_label) : k === 'with' ? (own() ? c.pending_dept : c.pending_with)
-        : k === 'amount' ? Number(c.amount || 0) : k === 'updated_ts' ? Number(c.updated_ts || 0) : String(c[k] ?? '').toLowerCase();
-    $('.btc-req-table thead th[data-key]').addClass('btc-sortable').attr('tabindex', 0).on('click keydown', function (e) {
+        : NUMK.includes(k) ? (c[k] === null || c[k] === undefined || c[k] === '' ? null : Number(c[k])) : (c[k] ? String(c[k]).toLowerCase() : null);
+    $('#btcHead').on('click keydown', 'th[data-key]', function (e) {
         if (e.type === 'keydown' && e.key !== 'Enter' && e.key !== ' ') return; e.preventDefault();
         const k = $(this).data('key'); sortDir = sortKey === k ? -sortDir : 1; sortKey = k;
-        $('.btc-req-table thead th').removeAttr('aria-sort'); $(this).attr('aria-sort', sortDir === 1 ? 'ascending' : 'descending');
         page = 1; draw();
     });
+    const RT_CLASS = {admin_booking: 'btc-rt btc-rt--book', employee_advance: 'btc-rt btc-rt--adv'};
+    const RT_ICON = {admin_booking: 'ri-calendar-check-line', employee_advance: 'ri-wallet-3-line'};
+    const money = v => (v === null || v === undefined || v === '') ? '<span class="text-muted">—</span>' : fmt(v);
+    function cell(c, k) {
+        switch (k) {
+            case 'case_no': return `<td class="fw-semibold text-nowrap">${esc(c.case_no)}</td>`;
+            case 'employee': return `<td class="text-truncate" title="${esc(c.employee)}">${esc(c.employee)}</td>`;
+            case 'rtype_label': return `<td>${c.rtype ? `<span class="${RT_CLASS[c.rtype]}"><i class="${RT_ICON[c.rtype]}" aria-hidden="true"></i>${esc(c.rtype_label)}</span>` : `<span class="btc-rt btc-rt--fin"><i class="ri-file-upload-line" aria-hidden="true"></i>${esc(c.rtype_label)}</span>`}</td>`;
+            case 'category': return `<td class="text-truncate" title="${esc(c.category)}">${esc(c.category)}</td>`;
+            case 'destination': return `<td class="text-truncate" title="${esc(c.destination)}">${esc(c.destination) || '<span class="text-muted">—</span>'}</td>`;
+            case 'service_ts': return `<td class="text-nowrap btc-sub-d">${esc(c.service) || '<span class="text-muted">—</span>'}</td>`;
+            case 'vendor': return `<td><div class="btc-vendor text-truncate" title="${esc(c.vendor)}">${esc(c.vendor) || '<span class="text-muted">—</span>'}</div></td>`;
+            case 'purpose': return `<td class="text-truncate" title="${esc(c.purpose)}">${esc(c.purpose)}</td>`;
+            case 'estimated': return `<td class="text-end btc-num">${money(c.estimated)}</td>`;
+            case 'advance_req': return `<td class="text-end btc-num">${c.rtype === 'employee_advance' ? money(c.advance_req) : '<span class="text-muted" title="No advance on this request type">N/A</span>'}</td>`;
+            case 'status': { const label = own() ? c.short_status : c.status_label, tone = own() ? (SHORT_TONES[c.short_status] || 'wait') : (BTC_TONES[c.status] || 'stop');
+                return `<td><span class="btc-pill btc-pill--${tone}">${esc(label)}</span>${!own() && c.pending ? '<div class="btc-pending">' + esc(c.pending) + '</div>' : ''}</td>`; }
+            case 'with': { const w = own() ? c.pending_dept : c.pending_with; return `<td>${w ? esc(w) : '<span class="text-muted">—</span>'}</td>`; }
+            case 'pending_days': return `<td class="text-end btc-num ${c.pending_days > 7 ? 'text-danger' : ''}">${c.pending_days === null || c.pending_days === undefined ? '<span class="text-muted">—</span>' : c.pending_days}</td>`;
+            case 'payment_state': return `<td>${c.payment_state ? `<span class="btc-pay btc-pay--${c.payment_state.replace(/\s/g, '').toLowerCase()}">${esc(c.payment_state)}</span>` : '<span class="text-muted">—</span>'}</td>`;
+            case 'updated_ts': return `<td class="text-nowrap btc-sub-d">${esc(c.updated)}</td>`;
+            case 'act': return `<td class="text-end"><button type="button" class="btn btn-sm ${c.my_approval ? 'btn-primary' : 'btn-outline-primary'} btc-view" aria-label="${c.my_approval ? 'Review' : 'View details of'} ${esc(c.case_no)}">${c.my_approval ? 'Review' : 'View'}</button></td>`;
+        }
+        return '<td></td>';
+    }
     function draw() {
-        if (sortKey) all.sort((a, b) => { const x = sortVal(a, sortKey), y = sortVal(b, sortKey); return (typeof x === 'number' ? x - y : String(x).localeCompare(String(y), 'en', {numeric: true})) * sortDir; });
+        head();
+        if (sortKey) all.sort((a, b) => { const x = sortVal(a, sortKey), y = sortVal(b, sortKey);
+            if (x === null && y === null) return 0; if (x === null) return 1; if (y === null) return -1;
+            return (typeof x === 'number' ? x - y : String(x).localeCompare(String(y), 'en', {numeric: true})) * sortDir; });
         const base = filtered(true);
         $('[data-n="all"]').text(base.length);
         $('[data-n="open"]').text(base.filter(c => OPEN.includes(c.short_status)).length);
         ['Completed', 'Rejected'].forEach(k => $(`[data-n="${k}"]`).text(base.filter(c => c.short_status === k).length));
         const list = filtered(false), size = Number($('#btcPageSize').val()) || 25, pages = Math.max(1, Math.ceil(list.length / size));
         page = Math.min(page, pages);
-        const rows = list.slice((page - 1) * size, page * size).map(c => {
-            const label = own() ? c.short_status : c.status_label, tone = own() ? (SHORT_TONES[c.short_status] || 'wait') : (BTC_TONES[c.status] || 'stop');
-            const withTxt = own() ? c.pending_dept : c.pending_with;
-            const pay = c.payment_state ? `<span class="btc-pay btc-pay--${c.payment_state.replace(/\s/g, '').toLowerCase()}">${esc(c.payment_state)}</span>` : '<span class="text-muted">—</span>';
-            return `<tr role="button" data-id="${c.id}">
-                <td class="fw-semibold text-nowrap">${esc(c.case_no)}</td><td class="btc-emp-col text-truncate" title="${esc(c.employee)}">${esc(c.employee)}</td>
-                <td><div class="btc-vendor text-truncate" title="${esc(c.vendor)}">${esc(c.vendor) || '<span class="text-muted">—</span>'}</div>${c.vendor_place ? '<div class="btc-sub text-truncate">' + esc(c.vendor_place) + '</div>' : ''}</td>
-                <td class="text-truncate" title="${esc(c.purpose)}">${esc(c.purpose)}</td>
-                <td class="text-end btc-num">${fmt(c.amount) || '<span class="text-muted">—</span>'}</td>
-                <td><span class="btc-pill btc-pill--${tone}">${esc(label)}</span>${!own() && c.pending ? '<div class="btc-pending">' + esc(c.pending) + '</div>' : ''}</td>
-                <td>${withTxt ? esc(withTxt) : '<span class="text-muted">—</span>'}</td>
-                <td>${pay}${c.advance_short ? '<div class="btc-sub">' + esc(c.advance_short) + '</div>' : ''}</td>
-                <td class="text-nowrap btc-sub-d">${esc(c.updated)}</td>
-                <td class="text-end"><button type="button" class="btn btn-sm btn-outline-primary btc-view" aria-label="View details of ${esc(c.case_no)}">View</button></td></tr>`;
-        }).join('');
-        $('#btcRows').html(rows || `<tr><td colspan="10" class="text-center text-muted py-4">${all.length ? 'No requests match these filters.' : (tab === 'mine' ? 'You have no BTC requests yet. Use “New BTC case” to raise one.' : 'No cases')}</td></tr>`);
-        $('.btc-emp-col').toggle(tab !== 'mine');
+        const cols = COLS.filter(isOn);
+        const rows = list.slice((page - 1) * size, page * size).map(c => `<tr role="button" data-id="${c.id}">${cols.map(col => cell(c, col.k)).join('')}</tr>`).join('');
+        $('#btcRows').html(rows || `<tr><td colspan="${cols.length}" class="text-center text-muted py-4">${all.length ? 'No requests match these filters.' : (tab === 'mine' ? 'You have no BTC requests yet. Use “New BTC case” to raise one.' : 'No cases')}</td></tr>`);
         $('#btcPageInfo').text(list.length ? `Showing ${(page - 1) * size + 1}–${Math.min(page * size, list.length)} of ${list.length}` : '');
         const li = (p, l, dis, act) => `<li class="page-item ${dis ? 'disabled' : ''} ${act ? 'active' : ''}"><a class="page-link" href="#" data-p="${p}">${l}</a></li>`;
         let pg = li(page - 1, '‹', page === 1);
@@ -249,7 +301,7 @@ $(function () {
         $('#btcSum .btc-sum-card').removeClass('active').filter(`[data-sum="${sum}"]`).addClass('active');
     }
     $('#btcPages').on('click', '.page-link', function (e) { e.preventDefault(); const p = Number($(this).data('p')); if (p >= 1) { page = p; draw(); } });
-    $('#btcPageSize, #btcFStatus, #btcFWith, #btcFCat, #btcFFrom, #btcFTo').on('change', () => { page = 1; draw(); });
+    $('#btcPageSize, #btcFStatus, #btcFType, #btcFWith, #btcFCat, #btcFFrom, #btcFTo').on('change', () => { page = 1; draw(); });
     $('#btcSum').on('click', '.btc-sum-card', function () { sum = $(this).data('sum'); page = 1; draw(); });
     $('#btcFilters').on('submit', function (e) { e.preventDefault(); load(); });
     $('#btcReset').on('click', function () { $('#btcFilters')[0].reset(); sum = 'all'; load(); });
@@ -444,7 +496,11 @@ $(function () {
     // BTC-V2: the case window is shared with the Finance screens (admin.btc._casewin)
     const openCase = id => window.BtcCase.open(id);
     $(document).on('btc:changed', load);
-    $('#btcRows').on('click', 'tr[data-id]', function () { openCase($(this).data('id')); });
+    // BTC-REVIEW-01 (point 60): a request waiting for my approval opens in the Review window (My Approvals)
+    $('#btcRows').on('click', 'tr[data-id]', function () {
+        const id = $(this).data('id'), c = all.find(x => String(x.id) === String(id));
+        if (c && c.my_approval && window.BtcReview) { window.BtcReview.open(id); } else { openCase(id); }
+    });
     // BTC-REQ-03: the register / queues / inbox open a case here (?case=ID); "New BTC Requirement" opens the form (#new)
     const qs = new URLSearchParams(location.search);
     if (qs.get('case')) openCase(qs.get('case'));

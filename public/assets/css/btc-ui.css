@@ -279,3 +279,11 @@
 .btc-ui .btc-kpi--sm .l { font-size: .72rem; }
 @media (max-width: 767px) { .btc-teambar-mgr { margin-left: 0; } .btc-ui .btc-top-actions { margin-left: 0; } }
 @media (prefers-reduced-motion: reduce) { .btc-seg a { transition: none; } }
+
+/* BTC-REQTYPE-01 (1 Dec 2026, testing point 59): request type badges - Admin Booking blue, Advance amber */
+.btc-rt { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; font-size: .7rem; font-weight: 600; white-space: nowrap; line-height: 1.5; }
+.btc-rt i { font-size: .8rem; }
+.btc-rt--book { background: #e0efff; color: #1d4ed8; border: 1px solid #bfdbfe; }
+.btc-rt--adv { background: #fff4d6; color: #92400e; border: 1px solid #fde68a; }
+.btc-rt--fin { background: #f1f5f9; color: #64748b; border: 1px solid #e2e8f0; }
+.btc-req-table thead th.btc-sortable { cursor: pointer; }

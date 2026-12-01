@@ -3,7 +3,7 @@
 
 @section('content')
 <div class="page-content">
-    <link rel="stylesheet" href="{{ asset('assets/css/btc-ui.css') }}?v=20261128c">{{-- BTC-UI-01 --}}
+    <link rel="stylesheet" href="{{ asset('assets/css/btc-ui.css') }}?v=20261201a">{{-- BTC-UI-01 --}}
     <script src="{{ asset('assets/js/btc-grid.js') }}?v=20261128b" defer></script>
     <div class="container-fluid xe-screen btc-ui">
         <div class="card">

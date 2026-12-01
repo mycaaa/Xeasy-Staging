@@ -74,6 +74,107 @@ class BtcCase extends Model
         return $this->cancelledByMemo ?: null;
     }
 
+    // ---- BTC-REQTYPE-01 (1 Dec 2026, testing point 59): request type, estimate, advance, place, dates on the lists ----
+
+    /** The employee's request type as saved on the request: admin_booking | employee_advance; null for a Finance bill upload. */
+    public function requestTypeKey(): ?string
+    {
+        return in_array($this->route, (array) config('btc.employee_routes', ['admin_booking', 'employee_advance']), true) ? $this->route : null;
+    }
+
+    public function requestTypeLabel(): string
+    {
+        $k = $this->requestTypeKey();
+
+        return $k ? (string) config("btc.route_choices.{$k}.0", $k) : 'Finance bill upload';
+    }
+
+    /** Badge: blue "Admin Booking Required", amber "Advance Required" (grey for a Finance bill upload, not a request type). */
+    public function requestTypeBadge(): \Illuminate\Support\HtmlString
+    {
+        $k = $this->requestTypeKey();
+        [$cls, $icon] = match ($k) {
+            'admin_booking' => ['btc-rt btc-rt--book', 'ri-calendar-check-line'],
+            'employee_advance' => ['btc-rt btc-rt--adv', 'ri-wallet-3-line'],
+            default => ['btc-rt btc-rt--fin', 'ri-file-upload-line'],
+        };
+
+        return new \Illuminate\Support\HtmlString('<span class="'.$cls.'"><i class="'.$icon.'" aria-hidden="true"></i>'.e($this->requestTypeLabel()).'</span>');
+    }
+
+    /** What the employee estimated (else the quotation); null when none was entered. */
+    public function estimatedValue(): ?float
+    {
+        foreach (['estimated_amount', 'quotation_amount'] as $f) {
+            if ($this->{$f} !== null && $this->{$f} !== '' && (float) $this->{$f} > 0) {
+                return (float) $this->{$f};
+            }
+        }
+
+        return null;
+    }
+
+    /** Advance the employee asked for; null when the request does not ask for one. */
+    public function advanceRequested(): ?float
+    {
+        return $this->route === 'employee_advance' && (float) $this->advance_amount > 0 ? (float) $this->advance_amount : null;
+    }
+
+    /** Destination / location of the service (not the vendor). */
+    public function destination(): string
+    {
+        $to = trim((string) $this->travel_to);
+        if ($to !== '') {
+            $from = trim((string) $this->travel_from);
+
+            return $from !== '' ? $from.' → '.$to : $to;
+        }
+
+        return trim((string) $this->location);
+    }
+
+    /** Service / travel / stay date(s), dd-mm-yyyy. */
+    public function serviceDates(): string
+    {
+        $d = fn ($v) => $v ? $v->format('d-m-Y') : '';
+        if ($this->travel_date) {
+            return $d($this->travel_date).($this->return_date ? ' - '.$d($this->return_date).' (return)' : '');
+        }
+        if ($this->service_from) {
+            return $d($this->service_from).($this->service_to && ! $this->service_to->equalTo($this->service_from) ? ' - '.$d($this->service_to) : '');
+        }
+
+        return '';
+    }
+
+    /** First service date (for sorting / filters). */
+    public function serviceStart(): ?string
+    {
+        return ($this->travel_date ?: $this->service_from)?->format('Y-m-d');
+    }
+
+    /** BTC-REQTYPE-01: when each case reached its present status (last status-changing log), for a whole list at once. */
+    public static function stageSince(array $ids): array
+    {
+        if (! $ids || ! \Illuminate\Support\Facades\Schema::hasTable('btc_case_logs')) {
+            return [];
+        }
+
+        return \Illuminate\Support\Facades\DB::table('btc_case_logs')->whereIn('btc_case_id', $ids)->whereNotNull('to_status')
+            ->groupBy('btc_case_id')->selectRaw('btc_case_id, MAX(created_at) as at')->pluck('at', 'btc_case_id')->all();
+    }
+
+    /** Days the case has waited at its current stage (open cases), from the last status change; null when closed. */
+    public function pendingDays(?string $since = null): ?int
+    {
+        if (in_array($this->status, ['paid', 'closed', 'cancelled', 'rejected', 'draft'], true)) {
+            return null;
+        }
+        $from = $since ? \Carbon\Carbon::parse($since) : ($this->updated_at ?: $this->created_at);
+
+        return $from ? (int) $from->startOfDay()->diffInDays(now()->startOfDay()) : null;
+    }
+
     public function categoryLabel(): string
     {
         return config("btc.categories.{$this->category}.label", $this->category);

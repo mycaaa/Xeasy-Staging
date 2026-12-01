@@ -121,8 +121,9 @@ class BtcPagesController extends Controller
         }
         $rows = $q->orderByDesc('id')->paginate(\App\Support\BtcPerPage::of())->withQueryString();
         $depts = $this->cases()->whereNotNull('department_id')->distinct()->orderBy('department_name')->pluck('department_name', 'department_id');
+        $since = BtcCase::stageSince($rows->pluck('id')->all());   // BTC-REQTYPE-01: pending days
 
-        return view('admin.btc.pages.register', compact('rows', 'depts'));
+        return view('admin.btc.pages.register', compact('rows', 'depts', 'since'));
     }
 
     public function registerExport(Request $request)
@@ -130,7 +131,19 @@ class BtcPagesController extends Controller
         $this->need('btc.register|btc.audit');
         $this->need('btc.export');   // BTC-PERM-02 (17 Nov 2026): downloading is its own permission
 
-        return $this->registerDownload($this->cases(), 'btc_request_register_');
+        // BTC-REQTYPE-01: the Excel follows the filters on the screen
+        $q = $this->cases();
+        foreach (['status', 'route', 'category', 'department_id'] as $f) {
+            if ($request->filled($f)) {
+                $q->where($f, $request->input($f));
+            }
+        }
+        if ($s = trim((string) $request->input('q'))) {
+            $q->where(fn ($w) => $w->where('case_no', 'like', "%{$s}%")->orWhere('emp_code', 'like', "%{$s}%")->orWhere('emp_name', 'like', "%{$s}%")
+                ->orWhere('vendor_name', 'like', "%{$s}%")->orWhere('bill_no', 'like', "%{$s}%")->orWhere('booking_ref', 'like', "%{$s}%")->orWhere('nova_document_id', 'like', "%{$s}%"));
+        }
+
+        return $this->registerDownload($q, 'btc_request_register_');
     }
 
     private function registerDownload($query, string $prefix)
@@ -138,11 +151,12 @@ class BtcPagesController extends Controller
         $rows = $query->orderByDesc('id')->limit(20000)->get()->map(function ($c) {
             $a = $c->advanceFigures();
 
-            return [$c->case_no, config("btc.route_choices.{$c->route}.0", $c->route), $c->emp_code, $c->emp_name, $c->department_name, $c->categoryLabel(),
-                $c->statusLabel(), $c->pendingWith(), $c->booking_ref, $c->booking_amount, $a['requested'], $a['approved'], $a['paid'], $a['tds'], $a['adjusted'], $a['refund'], $a['balance'],
+            // BTC-REQTYPE-01 (point 59): request type, estimate, destination and service date in their own columns
+            return [$c->case_no, $c->requestTypeLabel(), $c->emp_code, $c->emp_name, $c->department_name, $c->categoryLabel(), $c->destination(), $c->serviceDates(),
+                $c->statusLabel(), $c->pendingWith(), $c->estimatedValue(), $c->booking_ref, $c->booking_amount, $a['requested'], $a['approved'], $a['paid'], $a['tds'], $a['adjusted'], $a['refund'], $a['balance'],
                 $c->bill_no, $c->nova_document_id, $c->bill_amount, $c->net_payable, $c->paid_amount, $c->utr_number, optional($c->created_at)->format('d-m-Y'), optional($c->updated_at)->format('d-m-Y')];
         })->all();
-        $head = ['Request ID', 'Origin route', 'Emp code', 'Owner', 'Department', 'Category', 'Status', 'Pending with', 'Booking ref', 'Booking amount',
+        $head = ['Request ID', 'Request type', 'Emp code', 'Owner', 'Department', 'Category', 'Destination / location', 'Service date', 'Status', 'Pending with', 'Estimated amount', 'Booking ref', 'Booking amount',
             'Advance requested', 'Advance approved', 'Advance paid', 'TDS on advance', 'Adjusted against invoice', 'Refund received', 'Advance balance',
             'Bill no.', 'Nova document', 'Bill amount', 'Net payable', 'Paid', 'UTR', 'Created', 'Updated'];
 
@@ -444,7 +458,18 @@ class BtcPagesController extends Controller
     {
         [$mgr, $scope, $ids] = $this->teamScope($request);
 
-        return $this->registerDownload($this->teamCases($ids), 'btc_team_requests_');
+        // BTC-REQTYPE-01: the Excel follows the request type / stage / category / open filters on the screen
+        $q = $this->teamCases($ids);
+        foreach (['status', 'route', 'category'] as $f) {
+            if ($request->filled($f)) {
+                $q->where($f, $request->input($f));
+            }
+        }
+        if ($request->input('show') === 'open') {
+            $q->whereNotIn('status', ['paid', 'closed', 'cancelled', 'rejected']);
+        }
+
+        return $this->registerDownload($q, 'btc_team_requests_');
     }
 
     // ---- 5. Admin booking queue --------------------------------------------------------------------------------

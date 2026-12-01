@@ -43,7 +43,7 @@
         }
     }
 @endphp
-<link rel="stylesheet" href="{{ asset('assets/css/btc-ui.css') }}?v=20261128c">
+<link rel="stylesheet" href="{{ asset('assets/css/btc-ui.css') }}?v=20261201a">
 <script src="{{ asset('assets/js/btc-grid.js') }}?v=20261128b" defer></script>{{-- BTC-GRID-02: sort / rows per page --}}
 <div class="xe-topbar">
     <div>

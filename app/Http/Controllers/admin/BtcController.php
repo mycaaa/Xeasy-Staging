@@ -161,10 +161,12 @@ class BtcController extends Controller
         }
         if ($s = trim((string) $request->input('search'))) {
             $q->where(fn ($w) => $w->where('case_no', 'like', "%{$s}%")->orWhere('emp_code', 'like', "%{$s}%")->orWhere('emp_name', 'like', "%{$s}%")
-                ->orWhere('vendor_name', 'like', "%{$s}%")->orWhere('bill_no', 'like', "%{$s}%")->orWhere('pnr', 'like', "%{$s}%"));
+                ->orWhere('vendor_name', 'like', "%{$s}%")->orWhere('bill_no', 'like', "%{$s}%")->orWhere('pnr', 'like', "%{$s}%")
+                ->orWhereRaw("CONCAT(COALESCE(emp_code, ''), ' - ', COALESCE(emp_name, '')) LIKE ?", ["%{$s}%"]));
         }
 
         $rows = $q->orderByDesc('id')->limit(1000)->get();
+        $since = BtcCase::stageSince($rows->pluck('id')->all());   // BTC-REQTYPE-01: pending days at the present stage
         // BTC-MYREQ-01 (27 Nov 2026, testing point 32): the vendor's place, and whether the last payment came back - in two
         // queries for the whole list
         $ids = $rows->pluck('id')->all();
@@ -189,6 +191,12 @@ class BtcController extends Controller
             'amount' => $c->bill_amount ?? $c->quotation_amount ?? $c->estimated_amount, 'net' => $c->net_payable, 'status' => $c->status, 'status_label' => $c->statusLabel(),
             'pending' => implode(', ', $c->waitingFor()), 'updated' => $c->updated_at?->format('d/m/Y H:i'),
             'pending_with' => $c->pendingWith(), 'stages' => $c->stageSummary(),   // BTC-REQ-02 / 04
+            // BTC-REQTYPE-01 (1 Dec 2026, testing point 59): request type as saved, estimate and advance apart, place, dates
+            'rtype' => $c->requestTypeKey(), 'rtype_label' => $c->requestTypeLabel(),
+            'estimated' => $c->estimatedValue(), 'advance_req' => $c->advanceRequested(), 'bill_amount' => $c->bill_amount !== null ? (float) $c->bill_amount : null,
+            'destination' => $c->destination(), 'service' => $c->serviceDates(), 'service_ts' => $c->serviceStart(),
+            'pending_days' => $c->pendingDays($since[$c->id] ?? null),
+            'my_approval' => in_array($c->status, ['pending_manager', 'class_approval'], true) && (int) $c->manager_id === $empId,
         ])]);
     }
 
@@ -496,8 +504,69 @@ class BtcController extends Controller
             'advance' => $c->advanceFigures(), 'pending_with' => $c->pendingWith(), 'stages' => $c->stageSummary(),
             // BTC-MYREQ-01 (testing point 32): the requester's own view shows one word for the stage and the department
             'short_status' => $c->shortStatus(), 'pending_dept' => $c->pendingDept((int) $c->employee_id === (int) ($user->employee_id ?? 0) || (int) $c->created_by === (int) $user->id),
-
+            // BTC-REVIEW-01 (1 Dec 2026, testing point 60): the approval Review window - persons named on the request (the
+            // requester only when chosen), request type, place, dates and who raised it
+            'review' => $this->reviewData($c),
         ]);
+    }
+
+    /** BTC-REVIEW-01: persons on the request with their department; request type, estimate / advance, place and dates. */
+    private function reviewData(BtcCase $c): array
+    {
+        $persons = [];
+        $pj = json_decode((string) ($c->passengers_json ?? ''), true);
+        if (is_array($pj) && $pj) {   // Bus / vehicle: the passengers as entered (self only when "Self" was chosen)
+            foreach ($pj as $p) {
+                $persons[] = ['type' => ($p['type'] ?? '') === 'guest' ? 'guest' : 'employee', 'id' => (int) ($p['employee_id'] ?? $p['id'] ?? 0),
+                    'code' => (string) ($p['code'] ?? ''), 'name' => (string) ($p['name'] ?? '')];
+            }
+        } else {   // other categories: the employees chosen on the form, then the guests
+            $t = json_decode((string) ($c->travellers ?? ''), true);
+            foreach (is_array($t) ? $t : [] as $p) {
+                $persons[] = ['type' => 'employee', 'id' => (int) ($p['id'] ?? 0), 'code' => (string) ($p['code'] ?? ''), 'name' => (string) ($p['name'] ?? '')];
+            }
+            foreach (array_filter(array_map('trim', explode(',', (string) ($c->guests ?? '')))) as $g) {
+                $persons[] = ['type' => 'guest', 'id' => 0, 'code' => '', 'name' => $g];
+            }
+        }
+        // department (and a missing code / name) from HR
+        $ids = array_values(array_filter(array_column($persons, 'id')));
+        $codes = array_values(array_filter(array_map(fn ($p) => $p['type'] === 'employee' && ! $p['id'] ? $p['code'] : null, $persons)));
+        $hr = [];
+        if ($ids || $codes) {
+            try {
+                $hr = DB::connection('hrims')->table('hrm_employee as e')->leftJoin('hrm_employee_general as g', 'g.EmployeeID', '=', 'e.EmployeeID')
+                    ->leftJoin('core_departments as d', 'd.id', '=', 'g.DepartmentId')
+                    ->where('e.CompanyId', (int) $c->company_id ?: 1)
+                    ->where(fn ($w) => $w->whereIn('e.EmployeeID', $ids ?: [0])->orWhereIn('e.EmpCode', $codes ?: ['-']))
+                    ->get(['e.EmployeeID', 'e.EmpCode', DB::raw("TRIM(CONCAT_WS(' ', e.Fname, e.Sname, e.Lname)) as n"), 'd.department_name'])->all();
+            } catch (\Throwable $e) {
+                $hr = [];
+            }
+        }
+        foreach ($persons as &$p) {
+            foreach ($hr as $h) {
+                if (($p['id'] && (int) $h->EmployeeID === $p['id']) || (! $p['id'] && $p['code'] !== '' && (string) $h->EmpCode === $p['code'])) {
+                    $p['code'] = $p['code'] ?: (string) $h->EmpCode;
+                    $p['name'] = $p['name'] ?: (string) $h->n;
+                    $p['dept'] = (string) $h->department_name;
+                }
+            }
+            $p['dept'] = $p['dept'] ?? ($p['type'] === 'guest' ? 'Guest' : '');
+        }
+        unset($p);
+        $nights = null;
+        if ($c->category === 'hotel' && $c->service_from && $c->service_to) {
+            $nights = max(0, (int) $c->service_from->diffInDays($c->service_to));
+        }
+
+        return ['persons' => $persons, 'pax' => (int) ($c->pax_count ?: count($persons)),
+            'rtype' => $c->requestTypeKey(), 'rtype_label' => $c->requestTypeLabel(), 'estimated' => $c->estimatedValue(), 'advance_req' => $c->advanceRequested(),
+            'estimated_entered' => $c->estimated_amount !== null || $c->quotation_amount !== null,
+            'destination' => $c->destination(), 'service' => $c->serviceDates(), 'nights' => $nights,
+            'raised_at' => optional($c->created_at)->format('d-m-Y H:i'),
+            'raised_by' => trim($c->emp_code.' - '.$c->emp_name), 'department' => $c->department_name,
+            'return_supported' => false];   // manager "return for correction" is not a step of the BTC flow (flagged for confirmation)
     }
 
     /** BTC-V2: "name, dd-mm-yyyy hh:mm" for who did a step. */
