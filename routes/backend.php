@@ -811,6 +811,10 @@ Route::middleware('auth')->group(function () {
     // Routes for section verifier operations
     Route::middleware('permission:section_verifier')->group(function () {
         Route::get('verify-running-km', [VerifierController::class, 'verifyRunningKm'])->name('verify.running.km');
+        // ODO-LATE-01 (testing point 63): late odometer uploads - pending manual punching
+        Route::get('verifier/late-odometer', [\App\Http\Controllers\admin\LateOdometerController::class, 'index'])->name('verifier.late.odometer');
+        Route::get('verifier/late-odometer/employees', [\App\Http\Controllers\admin\LateOdometerController::class, 'employees'])->name('verifier.late.odometer.employees');
+        Route::post('verifier/late-odometer/punch', [\App\Http\Controllers\admin\LateOdometerController::class, 'punch'])->middleware('throttle:30,1')->name('verifier.late.odometer.punch');
         Route::post('verify-running-km/data', [VerifierController::class, 'verifyRunningKmData'])->name('verify.running.km.data');
         Route::match(['get', 'post'], 'verify-running-km/export', [VerifierController::class, 'exportRunningKm'])->name('verify.running.km.export');
         Route::post('verify-running-km/update', [VerifierController::class, 'updateRunningKm'])->name('verify.running.km.update');

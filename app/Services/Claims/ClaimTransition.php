@@ -69,6 +69,10 @@ class ClaimTransition
         $odoPunch = ($to === 'Verified') ? array_flip(OdoManualPunch::pendingIds($db->getName(), $yearId,
             $rows->filter(fn ($r) => (int) $r->ClaimId === 7)->pluck('ExpId')->all())) : [];
 
+        // ODO-LATE-01 (testing point 63): late odometer uploads wait for the Finance verifier's manual punching
+        $odoLate = ($to === 'Verified') ? array_flip(\App\Services\Odometer\LateOdometer::pendingIds($db->getName(), $yearId,
+            $rows->filter(fn ($r) => (int) $r->ClaimId === 7 && self::norm($r->ClaimStatus) !== 'Verified')->pluck('ExpId')->all())) : [];
+
         $refused = [];
         $ok = [];
         foreach ($rows as $r) {
@@ -115,6 +119,9 @@ class ClaimTransition
             if ($why === null && in_array($to, ['Verified', 'Approved'], true) && $from !== $to && $actorEmp > 0 && (int) $r->CrBy === $actorEmp
                 && config('claim_rules.sod.block_own_claim', true)) {
                 $why = $to === 'Verified' ? 'this is your own claim; another verifier has to verify it' : 'this is your own claim; your approver has to approve it';
+            }
+            if ($why === null && $to === 'Verified' && $from !== $to && isset($odoLate[(int) $r->ExpId])) {
+                $why = 'late odometer upload - a Finance verifier has to punch it first (Verifier > Late Odometer - Pending Manual Punching)';
             }
             if ($why === null && $to === 'Verified' && $from !== $to && isset($odoPunch[(int) $r->ExpId])) {
                 $why = 'the employee changed the odometer reading by hand - the punching team has to check it first (Data Punch > Odometer readings changed)';

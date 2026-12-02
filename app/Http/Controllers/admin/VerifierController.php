@@ -234,6 +234,11 @@ class VerifierController extends Controller
         }
 
         $query = $this->getVerifyRunningKmBaseQuery($request);
+        // ODO-LATE-01 (testing point 63): hold new late uploads, then mark them in the list
+        $lateConn = (string) session('expense_connection');
+        if (\App\Services\Odometer\LateOdometer::ready()) {
+            \App\Services\Odometer\LateOdometer::sync($lateConn, (int) $yearId, $request->filled('month') ? (int) $request->month : null);
+        }
 
         $cumulativeKmMap = [];
         if ($request->boolean('only_employee')) {
@@ -319,7 +324,12 @@ class VerifierController extends Controller
             $wait = \App\Services\Claims\OdoManualPunch::pendingIds((string) session('expense_connection'), (int) session('year_id'), [(int) $row->ExpId])
                 ? '<span class="badge bg-warning text-dark d-block mt-1" title="The employee changed the readings by hand: Data Punch > Odometer readings changed">Waiting for punching</span>' : '';
 
-            return '<span class="fw-bold">' . number_format($row->TotKm, 0) . '</span>' . $wait;
+            // ODO-LATE-01: late upload waiting for the Finance verifier's manual punching
+            $late = \App\Services\Odometer\LateOdometer::ready() && \Illuminate\Support\Facades\DB::connection(\App\Services\Odometer\LateOdometer::home())->table('odo_late_uploads')
+                ->where('conn', (string) session('expense_connection'))->where('year_id', (int) session('year_id'))->where('exp_id', (int) $row->ExpId)->where('status', 'pending')->exists()
+                ? '<a href="'.route('verifier.late.odometer').'" class="badge d-block mt-1" style="background:#FFF0DF;color:#9a4b00" title="Uploaded late: Verifier > Late Odometer - Pending Manual Punching">Late upload - to punch</a>' : '';
+
+            return '<span class="fw-bold">' . number_format($row->TotKm, 0) . '</span>' . $wait . $late;
         })->addColumn('cumulative_km', function ($row) use ($request, $cumulativeKmMap) {
             if ($request->boolean('only_employee') && isset($cumulativeKmMap[$row->ExpId])) {
                 return '<span class="fw-bold text-primary">' . $cumulativeKmMap[$row->ExpId] . '</span>';

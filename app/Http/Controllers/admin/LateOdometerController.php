@@ -1,0 +1,169 @@
+<?php
+
+namespace App\Http\Controllers\admin;
+
+use App\Http\Controllers\Controller;
+use App\Services\Odometer\LateOdometer;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * ODO-LATE-01 (2 Dec 2026, testing point 63): Verifier > Late Odometer - Pending Manual Punching.
+ * Monthly, employee-wise view of late odometer uploads (1 / 2 / 3 / 4+ days late) with Punch All per employee.
+ * See App\Services\Odometer\LateOdometer for the rule.
+ */
+class LateOdometerController extends Controller
+{
+    private function ctx(): array
+    {
+        $companyId = (int) session('company_id', 1);
+        $conn = (string) (session('expense_connection') ?: \App\Helpers\DatabaseSwitcher::getExpenseConnection($companyId));
+        $yearId = (int) session('year_id');
+        $fyStart = (int) substr((string) session('year_value', ''), 0, 4) ?: (int) (now()->month >= 4 ? now()->year : now()->year - 1);
+
+        return [$companyId, $conn, $yearId, $fyStart];
+    }
+
+    /** The 12 months of the session's financial year: [month => 'Apr 2026', ...] in order. */
+    private function months(int $fyStart): array
+    {
+        $out = [];
+        for ($i = 0; $i < 12; $i++) {
+            $d = \Carbon\Carbon::create($fyStart, 4, 1)->addMonths($i);
+            $out[(int) $d->month] = $d->format('M Y');
+        }
+
+        return $out;
+    }
+
+    private function departments(): array
+    {
+        try {
+            return DB::connection('hrims')->table(LateOdometer::hrims().'.core_departments')->where('is_active', '1')
+                ->orderBy('department_name')->pluck('department_name', 'id')->all();
+        } catch (\Throwable $e) {
+            return [];
+        }
+    }
+
+    /** Filtered data for the month: [cards, rows (one per employee), employee list]. */
+    private function build(Request $request, string $conn, int $yearId, int $month): array
+    {
+        $dept = (string) $request->input('dept', 'all');
+        $emp = (int) $request->input('emp', 0);
+        $hrims = LateOdometer::hrims();
+        $all = LateOdometer::claims($conn, $yearId, $month, null, false);
+        $depts = $this->departments();
+        $inDept = function ($c) use ($dept) {
+            if ($dept === 'scm') {
+                return $c->grp === 'scm';
+            }
+            if ($dept === 'other') {
+                return $c->grp === 'other';
+            }
+            if (str_starts_with($dept, 'd')) {
+                return (int) $c->DepartmentId === (int) substr($dept, 1);
+            }
+
+            return true;
+        };
+        $scoped = $all->filter($inDept);
+        $empIds = $scoped->pluck('CrBy')->unique()->values()->all();
+        $people = $empIds ? DB::connection('hrims')->table($hrims.'.hrm_employee')->whereIn('EmployeeID', $empIds)
+            ->get(['EmployeeID', 'EmpCode', DB::raw("TRIM(CONCAT(COALESCE(Fname,''), ' ', COALESCE(Sname,''), ' ', COALESCE(Lname,''))) as name")])
+            ->keyBy('EmployeeID') : collect();
+        $employeeList = $people->sortBy('name')->map(fn ($p) => ['id' => (int) $p->EmployeeID, 'label' => trim($p->EmpCode.' - '.preg_replace('/\s+/', ' ', $p->name))])->values()->all();
+        if ($emp) {
+            $scoped = $scoped->where('CrBy', $emp);
+        }
+        $late = $scoped->filter(fn ($c) => (int) $c->gap > (int) $c->allowed);
+        $holds = $late->isEmpty() ? collect() : DB::connection(LateOdometer::home())->table('odo_late_uploads')->where('conn', $conn)->where('year_id', $yearId)
+            ->whereIn('exp_id', $late->pluck('ExpId')->all())->get()->keyBy('exp_id');
+        $from = LateOdometer::effectiveDate();
+        $rows = [];
+        foreach ($late->groupBy('CrBy') as $eid => $list) {
+            $p = $people[$eid] ?? null;
+            $first = $list->first();
+            $b = ['1' => 0, '2' => 0, '3' => 0, '4' => 0];
+            $details = [];
+            $pending = 0;
+            foreach ($list->sortBy('BillDate') as $c) {
+                $b[LateOdometer::bucket((int) $c->gap)]++;
+                $h = $holds[$c->ExpId] ?? null;
+                if ($h && $h->status === 'pending') {
+                    $pending++;
+                    $st = ['Pending manual punch', 'pend'];
+                } elseif ($h && $h->status === 'punched') {
+                    $st = ['Punched '.\Carbon\Carbon::parse($h->punched_at)->format('d-m-Y H:i'), 'done'];
+                } elseif ($h) {
+                    $st = ['Not needed (claim removed)', 'muted'];
+                } elseif (! $from || substr((string) $c->CrDate, 0, 10) < $from) {
+                    $st = ['Before the control started', 'muted'];
+                } else {
+                    $st = ['Already '.strtolower((string) $c->ClaimStatus), 'muted'];
+                }
+                $details[] = ['exp' => (int) $c->ExpId, 'travel' => \Carbon\Carbon::parse($c->BillDate)->format('d-M-Y'), 'upload' => \Carbon\Carbon::parse($c->CrDate)->format('d-M-Y'),
+                    'days' => (int) $c->gap, 'km' => (int) round((float) $c->TotKm), 'status' => $st[0], 'tone' => $st[1], 'error' => $h && $h->status === 'pending' ? $h->last_error : null];
+            }
+            $rows[] = ['emp' => (int) $eid, 'code' => $p->EmpCode ?? $eid, 'name' => $p ? preg_replace('/\s+/', ' ', $p->name) : 'Employee '.$eid,
+                'dept' => $first->grp === 'scm' ? 'Supply Chain'.(($depts[(int) $first->DepartmentId] ?? '') ? ' - '.$depts[(int) $first->DepartmentId] : '') : ($depts[(int) $first->DepartmentId] ?? '-'),
+                'total' => $list->count(), 'b' => $b, 'pending' => $pending, 'details' => $details];
+        }
+        // most late uploads on top
+        usort($rows, fn ($a, $b) => [$b['total'], $b['pending']] <=> [$a['total'], $a['pending']] ?: strcmp($a['name'], $b['name']));
+        $cards = ['employees' => $scoped->pluck('CrBy')->unique()->count(), 'late_employees' => count($rows), 'late_uploads' => $late->count(),
+            'pending' => array_sum(array_column($rows, 'pending'))];
+
+        return [$cards, $rows, $employeeList];
+    }
+
+    public function index(Request $request)
+    {
+        abort_unless(LateOdometer::ready(), 503, 'Run the database update first (late odometer uploads).');
+        [$companyId, $conn, $yearId, $fyStart] = $this->ctx();
+        $months = $this->months($fyStart);
+        $month = (int) $request->input('month', 0);
+        if (! isset($months[$month])) {
+            $month = isset($months[(int) now()->month]) && now()->between(\Carbon\Carbon::create($fyStart, 4, 1), \Carbon\Carbon::create($fyStart + 1, 3, 31)->endOfDay())
+                ? (int) now()->month : 3;
+        }
+        LateOdometer::sync($conn, $yearId, $month);
+        [$cards, $rows, $employees] = $this->build($request, $conn, $yearId, $month);
+        $settings = LateOdometer::settings();
+
+        return view('verifier.late_odometer', [
+            'months' => $months, 'month' => $month, 'cards' => $cards, 'rows' => $rows, 'employees' => $employees, 'departments' => $this->departments(),
+            'dept' => (string) $request->input('dept', 'all'), 'emp' => (int) $request->input('emp', 0), 'settings' => $settings,
+        ]);
+    }
+
+    /** Employees for the employee filter when the department changes. */
+    public function employees(Request $request)
+    {
+        abort_unless(LateOdometer::ready(), 503);
+        [, $conn, $yearId, $fyStart] = $this->ctx();
+        $month = (int) $request->input('month', now()->month);
+        $request->merge(['emp' => 0]);
+        [, , $employees] = $this->build($request, $conn, $yearId, $month);
+
+        return response()->json(['employees' => $employees]);
+    }
+
+    /** Punch All for one or more employees for the month. */
+    public function punch(Request $request)
+    {
+        abort_unless(LateOdometer::ready(), 503);
+        $v = $request->validate(['month' => 'required|integer|min:1|max:12', 'emp' => 'required|array|min:1|max:200', 'emp.*' => 'integer|min:1']);
+        [, $conn, $yearId] = $this->ctx();
+        \App\Services\Retention\RecordRetention::assertWritable($conn, $yearId, 'Punching late odometer uploads');
+        $actorEmp = (int) (session('employee_id') ?? session('EmployeeID') ?? 0);
+        $result = [];
+        foreach (array_unique(array_map('intval', $v['emp'])) as $empId) {
+            $r = LateOdometer::punchAll($conn, $yearId, $empId, (int) $v['month'], (int) auth()->id(), $actorEmp);
+            $result[] = ['emp' => $empId, 'ok' => $r['ok'], 'failed' => $r['failed'], 'skipped' => $r['skipped']];
+        }
+
+        return response()->json(['success' => true, 'result' => $result,
+            'punched' => array_sum(array_map(fn ($x) => count($x['ok']), $result)), 'failed' => array_sum(array_map(fn ($x) => count($x['failed']), $result))]);
+    }
+}

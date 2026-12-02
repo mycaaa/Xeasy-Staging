@@ -97,6 +97,13 @@ $totalFinance = 0;
 
             $amount = $filledData?->{$head} ?? null;
             $verAmt = $filledData?->{"ver_{$head}"} ?? null;
+            // Point 62 (2 Dec 2026): on the verification screen a head the verifier has not saved yet starts
+            // at the claimed amount; the verifier changes it only when correcting (then the remark is required).
+            if ($viewContext === 'verify' && ($verAmt === null || $verAmt === '') && $amount !== null && $amount !== '') {
+                $verAmt = $amount;
+            }
+            // Point 61: the participant list is a supporting document, not a cost head - Rs 0 with a file is valid.
+            $isDocHead = strcasecmp(trim((string) $expense['label']), (string) config('claim_rules.participants.activity_head_name', 'Participant list')) === 0;
             $appAmt = $filledData?->{"app_{$head}"} ?? null;
             $finAmt = $filledData?->{"pay_{$head}"} ?? null;
 
@@ -115,7 +122,7 @@ $totalFinance = 0;
             $files = isset($filledData->{$fileColumn}) ? json_decode($filledData->{$fileColumn}, true) : [];
             @endphp
 
-            <tr>
+            <tr @if($isDocHead) data-doc-head="1" @endif>
                 <td style="font-size: 12px;">
                     <input type="file" class="file-input" name="files_{{ $expense['value'] }}[]" multiple hidden>
                     {{ $expense['label'] }}

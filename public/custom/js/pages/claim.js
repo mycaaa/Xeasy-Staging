@@ -757,7 +757,9 @@ $(document).ready(function () {
                 let rowValid = true;
                 const totalFiles = preloadedFiles.length + newFiles.length;
 
-                if (totalFiles > 0 && claimAmt <= 0) {
+                // Point 61: a supporting-document head (Participant list) may carry a file at Rs 0.
+                const isDocHead = String(row.attr("data-doc-head") || "") === "1";
+                if (totalFiles > 0 && claimAmt <= 0 && !isDocHead) {
                     rowValid = false;
                     errorMessages.push(
                         `Claim amount must be > 0 for "${headName}" because file is selected.`
