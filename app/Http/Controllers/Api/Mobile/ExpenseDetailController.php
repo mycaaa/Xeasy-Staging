@@ -475,12 +475,18 @@ class ExpenseDetailController extends BaseMobileController
                 Log::warning('buildExpensesSummary: Could not get expense fields: ' . $e->getMessage());
             }
 
+            // ACT-HEAD-OUT-01 (point 66): heads of this claim that hold an amount but are not mapped to the activity
+            $knownCols = array_map(fn ($f) => $this->formatActivityColumnName($f['label']), $expenseFields);
+            foreach (\App\Services\Claims\ActivityHeads::extra((string) $expenseConn, (int) $yearId, (int) $expId, $knownCols, $fillData ? (object) $fillData : null) as $x) {
+                $expenseFields[] = ['label' => $x['label'].' ('.\App\Services\Claims\ActivityHeads::NOTE.')', 'value' => $x['value'], 'file_input' => $x['file_input'], 'has_file' => '1', 'col' => $x['value']];
+            }
+
             // Build expense details with amounts and file URLs
             $totalAmount = 0;
             $expenseDetails = [];
 
             foreach ($expenseFields as $field) {
-                $colName = $this->formatActivityColumnName($field['label']);
+                $colName = $field['col'] ?? $this->formatActivityColumnName($field['label']);
                 $fieldAmount = $fillData[$colName] ?? '0';
                 $totalAmount += (float) $fieldAmount;
 

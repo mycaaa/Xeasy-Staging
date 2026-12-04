@@ -95,8 +95,11 @@ class LateOdometerController extends Controller
                     $st = ['Pending manual punch', 'pend'];
                 } elseif ($h && $h->status === 'punched') {
                     $st = ['Punched '.\Carbon\Carbon::parse($h->punched_at)->format('d-m-Y H:i'), 'done'];
+                } elseif ($h && $h->status === 'to_verify') {
+                    // ODO-AUTO-01 (point 65): a check failed at Punch All - this entry alone went to Verify (Running Km)
+                    $st = ['Sent to Verify (Running Km): '.$h->last_error, 'pend'];
                 } elseif ($h) {
-                    $st = ['Not needed (claim removed)', 'muted'];
+                    $st = ['Not needed ('.lcfirst((string) ($h->last_error ?: 'claim removed')).')', 'muted'];
                 } elseif (! $from || substr((string) $c->CrDate, 0, 10) < $from) {
                     $st = ['Before the control started', 'muted'];
                 } else {
@@ -160,10 +163,11 @@ class LateOdometerController extends Controller
         $result = [];
         foreach (array_unique(array_map('intval', $v['emp'])) as $empId) {
             $r = LateOdometer::punchAll($conn, $yearId, $empId, (int) $v['month'], (int) auth()->id(), $actorEmp);
-            $result[] = ['emp' => $empId, 'ok' => $r['ok'], 'failed' => $r['failed'], 'skipped' => $r['skipped']];
+            $result[] = ['emp' => $empId, 'ok' => $r['ok'], 'failed' => $r['failed'], 'skipped' => $r['skipped'], 'to_verify' => $r['to_verify'] ?? []];
         }
 
         return response()->json(['success' => true, 'result' => $result,
-            'punched' => array_sum(array_map(fn ($x) => count($x['ok']), $result)), 'failed' => array_sum(array_map(fn ($x) => count($x['failed']), $result))]);
+            'punched' => array_sum(array_map(fn ($x) => count($x['ok']), $result)), 'failed' => array_sum(array_map(fn ($x) => count($x['failed']), $result)),
+            'to_verify' => array_sum(array_map(fn ($x) => count($x['to_verify']), $result))]);
     }
 }

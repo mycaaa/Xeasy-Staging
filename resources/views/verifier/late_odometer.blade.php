@@ -39,7 +39,7 @@
     <div class="mb-3">
         <h4>Late Odometer – Pending Manual Punching</h4>
         <div class="lo-sub">Review, analyse and manually punch late odometer uploads based on department-wise upload timelines.</div>
-        <div class="rule mt-1">Supply Chain: same-day upload. Other departments: same day or next day. Later uploads are not passed on to verification automatically; they wait here from {{ $settings && $settings->effective_date ? \Carbon\Carbon::parse($settings->effective_date)->format('d-m-Y') : '-' }}. Days late = upload date − odometer date.</div>
+        <div class="rule mt-1">Supply Chain: same-day upload. Other departments: same day or next day. Uploads in time with no odometer issue are punched by the system. Later uploads are not punched automatically; they wait here (not on Verify Running Km) from {{ $settings && $settings->effective_date ? \Carbon\Carbon::parse($settings->effective_date)->format('d-m-Y') : '-' }}. Days late = upload date − odometer date.</div>
     </div>
 
     <form method="get" action="{{ route('verifier.late.odometer') }}" class="lo-filter mb-3" id="loFilter">
@@ -188,7 +188,7 @@
     function punch(emps, label, count) {
         Swal.fire({
             icon: 'question', title: 'Punch All?',
-            html: 'Punch <b>' + count + '</b> pending late odometer ' + (count === 1 ? 'entry' : 'entries') + ' of <b>' + esc(label) + '</b> for ' + esc(MONTH_LABEL) + '.<br><span class="small text-muted">The readings already uploaded are used. The entries then go to the normal verification.</span>',
+            html: 'Punch <b>' + count + '</b> pending late odometer ' + (count === 1 ? 'entry' : 'entries') + ' of <b>' + esc(label) + '</b> for ' + esc(MONTH_LABEL) + '.<br><span class="small text-muted">Each entry is punched with the readings already uploaded, as Verify (Running Km) would - no individual verification. An entry with changed readings or an open odometer check is not punched and goes alone to Verify (Running Km).</span>',
             showCancelButton: true, confirmButtonText: 'Punch All', confirmButtonColor: '#1261D8', cancelButtonText: 'Cancel'
         }).then(res => {
             if (!res.isConfirmed) return;
@@ -197,11 +197,18 @@
                 body: JSON.stringify({ month: MONTH, emp: emps }) })
                 .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.message || ('Server error (' + r.status + ')')); return j; })
                 .then(j => {
-                    let failed = '';
-                    (j.result || []).forEach(x => Object.entries(x.failed || {}).forEach(([exp, why]) => { failed += '<li>Claim ' + esc(exp) + ': ' + esc(why) + '</li>'; }));
-                    Swal.fire({ icon: j.failed ? 'warning' : 'success', title: j.punched + ' punched' + (j.failed ? ', ' + j.failed + ' not punched' : ''),
-                        html: failed ? '<div class="text-start small">Not punched (still pending):<ul class="mb-0">' + failed + '</ul></div>' : 'The entries now go to the normal verification.' })
-                        .then(() => location.reload());
+                    let toVerify = '', failed = '';
+                    (j.result || []).forEach(x => {
+                        Object.entries(x.to_verify || {}).forEach(([exp, why]) => { toVerify += '<li>Claim ' + esc(exp) + ': ' + esc(why) + '</li>'; });
+                        Object.entries(x.failed || {}).forEach(([exp, why]) => { failed += '<li>Claim ' + esc(exp) + ': ' + esc(why) + '</li>'; });
+                    });
+                    let html = '';
+                    if (toVerify) html += '<div class="text-start small mb-2">Sent to Verify (Running Km) for individual verification:<ul class="mb-0">' + toVerify + '</ul></div>';
+                    if (failed) html += '<div class="text-start small">Not punched (still pending here):<ul class="mb-0">' + failed + '</ul></div>';
+                    if (!html) html = 'Punched. The entries now go on to the employee confirmation and verification as usual.';
+                    Swal.fire({ icon: (j.failed || j.to_verify) ? 'warning' : 'success',
+                        title: j.punched + ' punched' + (j.to_verify ? ', ' + j.to_verify + ' to Verify (Running Km)' : '') + (j.failed ? ', ' + j.failed + ' not punched' : ''),
+                        html: html }).then(() => location.reload());
                 })
                 .catch(e => Swal.fire('Not punched', esc(e.message || 'Please try again.'), 'error'));
         });

@@ -83,6 +83,38 @@ class VerifierController extends Controller
         return view('verifier.verify_approved_claims');
     }
 
+    /**
+     * ODO-AUTO-01 (4 Dec 2026, point 65): which running-km entries Verify (Running Km) lists.
+     * 'todo' = not punched yet, without late uploads waiting for Punch All on the Late Odometer screen;
+     * 'auto' = punched by the system (in time) or by Punch All; 'all' (default) = both, the auto ones marked 'Auto'.
+     */
+    private function runningKmScope($query, Request $request): void
+    {
+        $conn = (string) session('expense_connection');
+        $yearId = (int) session('year_id');
+        $late = \App\Services\Odometer\LateOdometer::ready()
+            ? DB::connection(\App\Services\Odometer\LateOdometer::home())->table('odo_late_uploads')->where('conn', $conn)->where('year_id', $yearId)
+                ->where('status', 'pending')->pluck('exp_id')->map(fn ($v) => (int) $v)->all() : [];
+        $view = in_array($request->input('punch_view'), ['todo', 'auto', 'all'], true) ? $request->input('punch_view') : 'all';
+        $auto = $view === 'todo' ? [] : array_map('intval', array_keys(\App\Services\Odometer\OdoAutoPunch::autoIds($conn, $yearId)));
+        if ($view === 'auto') {
+            $auto ? $query->whereIn('e.ExpId', $auto) : $query->whereRaw('1=0');
+
+            return;
+        }
+        $query->where(function ($q) use ($late, $auto) {
+            $q->where(function ($q2) use ($late) {
+                $q2->where('e.v_verify', 'N');
+                if ($late) {
+                    $q2->whereNotIn('e.ExpId', $late);
+                }
+            });
+            if ($auto) {
+                $q->orWhereIn('e.ExpId', $auto);
+            }
+        });
+    }
+
     protected function getVerifyRunningKmBaseQuery(Request $request)
     {
         $yearId = session('year_id');
@@ -161,8 +193,9 @@ class VerifierController extends Controller
         } else {
             if (!$isDeactivatedFilter) {
                 if (!$request->boolean('denied')) {
-                    // Filter out already verified records for all companies
-                    $query->where('e.v_verify', 'N');
+                    // Filter out already verified records for all companies; ODO-AUTO-01: late uploads waiting for
+                    // Punch All are left out, entries punched by the system are listed (marked Auto)
+                    $this->runningKmScope($query, $request);
                 }
             }
             if ($request->filled('employee')) {
@@ -233,12 +266,18 @@ class VerifierController extends Controller
             return response()->json($response);
         }
 
-        $query = $this->getVerifyRunningKmBaseQuery($request);
-        // ODO-LATE-01 (testing point 63): hold new late uploads, then mark them in the list
+        // ODO-LATE-01 (testing point 63): hold new late uploads (they wait on the Late Odometer screen, not here)
         $lateConn = (string) session('expense_connection');
         if (\App\Services\Odometer\LateOdometer::ready()) {
             \App\Services\Odometer\LateOdometer::sync($lateConn, (int) $yearId, $request->filled('month') ? (int) $request->month : null);
         }
+        // ODO-AUTO-01 (point 65): system-punched entries (shown as Auto) and late uploads Punch All sent here (with the reason)
+        $autoMap = \App\Services\Odometer\OdoAutoPunch::autoIds($lateConn, (int) $yearId);
+        $lateMap = \App\Services\Odometer\LateOdometer::ready()
+            ? DB::connection(\App\Services\Odometer\LateOdometer::home())->table('odo_late_uploads')->where('conn', $lateConn)->where('year_id', (int) $yearId)
+                ->where('status', 'to_verify')->pluck('last_error', 'exp_id')->all() : [];
+
+        $query = $this->getVerifyRunningKmBaseQuery($request);
 
         $cumulativeKmMap = [];
         if ($request->boolean('only_employee')) {
@@ -319,15 +358,14 @@ class VerifierController extends Controller
         data-expid="' . $row->ExpId . '"
         data-type="verifyremark"
         value="' . ($row->VerifyTRemark ?? '') . '" />';
-        })->editColumn('TotKm', function ($row) {
+        })->editColumn('TotKm', function ($row) use ($lateMap) {
             // ODO-PUNCH-01: readings changed by the employee wait for the punching team before they can be verified
             $wait = \App\Services\Claims\OdoManualPunch::pendingIds((string) session('expense_connection'), (int) session('year_id'), [(int) $row->ExpId])
                 ? '<span class="badge bg-warning text-dark d-block mt-1" title="The employee changed the readings by hand: Data Punch > Odometer readings changed">Waiting for punching</span>' : '';
 
-            // ODO-LATE-01: late upload waiting for the Finance verifier's manual punching
-            $late = \App\Services\Odometer\LateOdometer::ready() && \Illuminate\Support\Facades\DB::connection(\App\Services\Odometer\LateOdometer::home())->table('odo_late_uploads')
-                ->where('conn', (string) session('expense_connection'))->where('year_id', (int) session('year_id'))->where('exp_id', (int) $row->ExpId)->where('status', 'pending')->exists()
-                ? '<a href="'.route('verifier.late.odometer').'" class="badge d-block mt-1" style="background:#FFF0DF;color:#9a4b00" title="Uploaded late: Verifier > Late Odometer - Pending Manual Punching">Late upload - to punch</a>' : '';
+            // ODO-AUTO-01: a late upload sent here by Punch All because a check failed
+            $lateRow = $lateMap[(int) $row->ExpId] ?? null;
+            $late = $lateRow ? '<span class="badge d-block mt-1 text-wrap" style="background:#FFF0DF;color:#9a4b00" title="'.e((string) $lateRow).'">Late upload - check: '.e(mb_strimwidth((string) $lateRow, 0, 60, '...')).'</span>' : '';
 
             return '<span class="fw-bold">' . number_format($row->TotKm, 0) . '</span>' . $wait . $late;
         })->addColumn('cumulative_km', function ($row) use ($request, $cumulativeKmMap) {
@@ -384,9 +422,15 @@ class VerifierController extends Controller
             }
 
             return '<span class="badge bg-danger-subtle text-warning">Blocked</span>';
-        })->addColumn('verify_action', function ($row) {
+        })->addColumn('verify_action', function ($row) use ($autoMap) {
             if ((int) $row->FilledOkay === 2) {
                 return '<span class="text-warning text-wrap">' . ($row->FilOkDenyRemark ?? 'Denied') . '</span>';
+            }
+            // ODO-AUTO-01 (point 65): punched by the system (in time) or by Punch All on the Late Odometer screen
+            if (isset($autoMap[(int) $row->ExpId]) && ($row->v_verify ?? '') === 'Y') {
+                return $autoMap[(int) $row->ExpId] === \App\Services\Odometer\OdoAutoPunch::LATE
+                    ? '<span class="badge" style="background:#EAF2FF;color:#173B70" title="Late upload punched with Punch All (Late Odometer screen)"><i class="ri-checkbox-circle-line me-1"></i>Auto (Punch All)</span>'
+                    : '<span class="badge" style="background:#E8F7EF;color:#166534" title="Uploaded in time and passed every odometer check: punched by the system"><i class="ri-robot-line me-1"></i>Auto</span>';
             }
             // RKM-VERIFY-02: an already verified reading shows Verified (the employee view lists them too)
             if (($row->v_verify ?? '') === 'Y') {
@@ -728,7 +772,7 @@ class VerifierController extends Controller
 
             if (!$request->boolean('only_employee') && !$request->boolean('denied')) {
                 if (session('company_id') != 3) {
-                    $query->where('e.v_verify', 'N');
+                    $this->runningKmScope($query, $request);   // ODO-AUTO-01
                 }
             }
 
@@ -801,7 +845,7 @@ class VerifierController extends Controller
 
             if (!$request->boolean('only_employee') && !$request->boolean('denied')) {
                 if (session('company_id') != 3) {
-                    $query->where('e.v_verify', 'N');
+                    $this->runningKmScope($query, $request);   // ODO-AUTO-01
                 }
             }
 
@@ -866,7 +910,7 @@ class VerifierController extends Controller
             });
 
             if (!$request->boolean('denied')) {
-                $query->where('e.v_verify', 'N');
+                $this->runningKmScope($query, $request);   // ODO-AUTO-01
             }
 
             if ($request->boolean('denied')) {
@@ -3727,6 +3771,10 @@ class VerifierController extends Controller
                         $value = strtolower($value);
                         $expenses[] = ['label' => $label, 'value' => $value];
                     }
+                    // ACT-HEAD-OUT-01 (point 66): keep heads of the claim that hold an amount but are not ticked for the activity
+                    foreach (\App\Services\Claims\ActivityHeads::extra((string) session('expense_connection'), (int) $yearId, (int) $expId, array_column($expenses, 'value')) as $x) {
+                        $expenses[] = ['label' => $x['label'], 'value' => $x['value']];
+                    }
                     if (!empty($expenses)) {
                         $apiResponse = ['data' => ['expenses' => $expenses]];
                     }
@@ -4096,6 +4144,10 @@ class VerifierController extends Controller
                     $value = preg_replace("/__+/", "_", $value);
                     $value = strtolower($value);
                     $expenses[] = ['label' => $label, 'value' => $value];
+                }
+                // ACT-HEAD-OUT-01 (point 66): keep heads of the claim that hold an amount but are not ticked for the activity
+                foreach (\App\Services\Claims\ActivityHeads::extra((string) session('expense_connection'), (int) $yearId, (int) $expId, array_column($expenses, 'value')) as $x) {
+                    $expenses[] = ['label' => $x['label'], 'value' => $x['value']];
                 }
                 if (!empty($expenses)) {
                     $apiResponse = ['data' => ['expenses' => $expenses]];

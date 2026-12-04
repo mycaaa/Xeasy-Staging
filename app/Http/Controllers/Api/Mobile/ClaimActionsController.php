@@ -1272,6 +1272,16 @@ class ClaimActionsController extends BaseMobileController
                 }
 
                 $odoWarn = \App\Services\Claims\OdometerContinuity::flag($conn, (int) $yearId, (int) $lastInsertId); // M-02
+                // ODO-AUTO-01 (point 65): an entry uploaded in time with no odometer issue is punched right away (after the reply);
+                // a late one is held for the Late Odometer screen. The 10-minute job does the same for every entry.
+                $autoExp = (int) $lastInsertId;
+                app()->terminating(function () use ($conn, $yearId, $autoExp) {
+                    try {
+                        \App\Services\Odometer\OdoAutoPunch::run((string) $conn, (int) $yearId, [$autoExp]);
+                    } catch (\Throwable $e) {
+                        Log::warning('ODO-AUTO-01 after upload', ['exp' => $autoExp, 'e' => $e->getMessage()]);
+                    }
+                });
                 return response()->json(['Code' => '300', 'msg' => 'Data updated successfully'] + ($odoWarn ? ['odo_continuity_warning' => $odoWarn] : []));
             }));
         } catch (\Throwable $e) {

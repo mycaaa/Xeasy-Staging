@@ -228,6 +228,12 @@ return Application::configure(basePath: dirname(__DIR__))
             ->withoutOverlapping()
             ->appendOutputTo(storage_path('logs/odometer-backdate.log'));
 
+        // ODO-AUTO-01 (point 65): in-time, clean running-km entries are punched by the system; late ones wait for Punch All
+        $schedule->command('odometer:auto-punch')
+            ->everyTenMinutes()
+            ->withoutOverlapping()
+            ->appendOutputTo(storage_path('logs/odometer-auto-punch.log'));
+
         // Tracker #29: employee mails for deductions, month status and payment
         if (config('xeasy_notifications.employee.enabled', true)) {
             $schedule->command('notifications:employee-claim-updates')

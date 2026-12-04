@@ -64,6 +64,14 @@
                                             </select>
                                         </div>
                                         <div>
+                                            {{-- ODO-AUTO-01 (point 65): entries punched by the system are listed as Auto --}}
+                                            <select class="form-select form-select-sm" id="selPunchView" style="width:190px" aria-label="Which entries to show" title="Auto = punched by the system (uploaded in time, every odometer check passed) or by Punch All on the Late Odometer screen">
+                                                <option value="all">To verify + Auto</option>
+                                                <option value="todo">To verify only</option>
+                                                <option value="auto">Auto punched only</option>
+                                            </select>
+                                        </div>
+                                        <div>
                                             <select class="select2" id="selBillDate" name="billdate" style="width:250px"
                                                 data-placeholder="Select Date">
                                                 <option value=""></option>
@@ -680,6 +688,7 @@
                             d.bill_date_range = $("#dateRangePicker").val();
                             d.bill_date = $("#selBillDate").val();
                             d.deactivated = ($("#chkDeactivated").length && $("#chkDeactivated").is(":checked")) ? 1 : 0;
+                            d.punch_view = $("#selPunchView").val() || 'all';
                         },
                         dataSrc: function(json) {
                             updateFilterDropdowns(json.months, json.employees, json.bill_dates);
@@ -1050,6 +1059,10 @@
                 initRunningKmTable();
             });
 
+            $("#selPunchView").on("change", function() {
+                initRunningKmTable();
+            });
+
             $("#chkMissingImages").on("change", function() {
                 initRunningKmTable();
             });
@@ -1129,7 +1142,8 @@
                     both_images: $("#chkBothImages").is(":checked") ? 1 : 0,
                     deactivated: ($("#chkDeactivated").length && $("#chkDeactivated").is(":checked")) ? 1 : 0,
                     search: searchVal,
-                    bill_date_range: $("#dateRangePicker").val() || ""
+                    bill_date_range: $("#dateRangePicker").val() || "",
+                    punch_view: $("#selPunchView").val() || "all"
                 };
 
                 let $btn = $(this);

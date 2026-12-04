@@ -455,6 +455,10 @@ class ClaimViewController extends Controller
             $componentPath = resource_path('views/components/modal/claim_view/claim_detail_g7.blade.php');
             if (file_exists($componentPath)) {
                 $filledData = DB::connection(session('expense_connection'))->table("y{$yearId}_g7_expensefilldata")->where('ExpId', $expid)->first();
+                // ACT-HEAD-OUT-01 (point 66): also list heads of this claim that hold an amount but are not ticked for the activity
+                foreach (\App\Services\Claims\ActivityHeads::extra((string) session('expense_connection'), (int) $yearId, (int) $expid, array_column($expenses, 'value'), $filledData) as $x) {
+                    $expenses[] = $x;
+                }
 
                 // Handle potential missing hrm_employee_general table with proper database connection
                 try {

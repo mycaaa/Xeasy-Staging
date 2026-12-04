@@ -129,6 +129,10 @@ $totalFinance = 0;
                     @if ($expense['file_required'])
                     <span class="text-danger">*</span>
                     @endif
+                    @if (! empty($expense['outside']))
+                    {{-- ACT-HEAD-OUT-01 (point 66) --}}
+                    <span class="badge bg-warning-subtle text-warning-emphasis d-block mt-1" style="font-size:10px;white-space:normal" title="This head holds an amount in the claim but is not ticked for this activity in the Expense head mapping">{{ \App\Services\Claims\ActivityHeads::NOTE }}</span>
+                    @endif
                 </td>
 
                 <td class="text-center">

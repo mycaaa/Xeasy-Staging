@@ -15,9 +15,11 @@ use Illuminate\Support\Facades\Schema;
  * department also the next day. Beyond that the upload is late.
  *
  * The employee is never stopped from uploading. A late upload from the go-live date on (odo_late_settings) is not
- * passed straight on to verification: it waits on Verifier > Late Odometer - Pending Manual Punching until a
- * Finance verifier punches it (Punch All per employee and month). The readings already in the claim are used; nothing
- * is typed again. After that the claim goes through the existing verification, approval and payment unchanged.
+ * punched by the system (OdoAutoPunch) and is kept off Verify (Running Km): it waits on Verifier > Late Odometer -
+ * Pending Manual Punching until a Finance verifier clicks Punch All (per employee and month), which punches each entry
+ * exactly as Verify (Running Km) would (4 Dec, point 65). An entry with changed readings or an open odometer check is
+ * not punched: it goes (alone) to Verify (Running Km) for individual verification - status 'to_verify'. After
+ * punching the claim goes through the existing confirmation, verification, approval and payment unchanged.
  * Uploads before the go-live date are shown in the monthly analysis only.
  *
  * Works from the claims table, so it covers claims saved by any screen or app, VNR and VVNR alike. The hold is
@@ -127,7 +129,7 @@ class LateOdometer
             ->when($month, fn ($w) => $w->whereMonth('e.BillDate', $month))
             ->when($expIds !== null, fn ($w) => $w->whereIn('e.ExpId', array_map('intval', $expIds)))
             ->when($uploadedFrom, fn ($w) => $w->where('e.CrDate', '>=', $uploadedFrom))
-            ->select(['e.ExpId', 'e.CrBy', 'e.BillDate', 'e.CrDate', 'e.ClaimStatus', 'e.odomtr_opening', 'e.odomtr_closing', 'e.TotKm',
+            ->select(['e.ExpId', 'e.CrBy', 'e.BillDate', 'e.CrDate', 'e.ClaimStatus', 'e.v_verify', 'e.odomtr_opening', 'e.odomtr_closing', 'e.TotKm',
                 'g.DepartmentId', DB::raw('DATEDIFF(e.CrDate, e.BillDate) as gap'), DB::raw("{$grp} as grp"), DB::raw("{$allowed} as allowed")]);
         if ($lateOnly) {
             $q->whereRaw("DATEDIFF(e.CrDate, e.BillDate) > {$allowed}");
@@ -168,8 +170,8 @@ class LateOdometer
                     }
                     continue;
                 }
-                // already verified or further on: nothing to hold
-                if (! in_array((string) $c->ClaimStatus, ['Draft', 'Submitted', 'Filled', 'Saved', 'Pending', ''], true)) {
+                // already punched (Verify Running Km) or further on: nothing to hold
+                if (strtoupper((string) ($c->v_verify ?? '')) === 'Y' || ! in_array((string) $c->ClaimStatus, ['Draft', 'Submitted', 'Saved', 'Pending', ''], true)) {
                     continue;
                 }
                 $home->table('odo_late_uploads')->insertOrIgnore(['conn' => $conn, 'year_id' => $yearId, 'exp_id' => (int) $c->ExpId, 'status' => 'pending',
@@ -206,7 +208,7 @@ class LateOdometer
      */
     public static function punchAll(string $conn, int $yearId, int $empId, int $month, int $actorUserId, int $actorEmp): array
     {
-        $out = ['ok' => [], 'failed' => [], 'skipped' => []];
+        $out = ['ok' => [], 'failed' => [], 'skipped' => [], 'to_verify' => []];
         if (! self::ready()) {
             return $out;
         }
@@ -218,38 +220,46 @@ class LateOdometer
             return $out;
         }
         $claims = DB::connection($conn)->table("y{$yearId}_expenseclaims")->whereIn('ExpId', $rows->pluck('exp_id')->all())
-            ->get(['ExpId', 'CrBy', 'ClaimStatus', 'odomtr_opening', 'odomtr_closing', 'opening_filepath', 'closing_filepath', 'offline_opening_filepath', 'offline_clossing_filepath'])
-            ->keyBy('ExpId');
+            ->get(['ExpId', 'CrBy', 'ClaimStatus', 'v_verify'])->keyBy('ExpId');
         foreach ($rows as $r) {
             $c = $claims[$r->exp_id] ?? null;
-            $why = null;
             if (! $c || in_array((string) $c->ClaimStatus, ['Deactivate', 'Deactivat'], true)) {
                 $home->table('odo_late_uploads')->where('id', $r->id)->update(['status' => 'not_needed', 'last_error' => 'Claim removed by the employee', 'updated_at' => now()]);
                 $out['skipped'][(int) $r->exp_id] = 'claim removed by the employee';
                 continue;
             }
-            if ($actorEmp > 0 && (int) $c->CrBy === $actorEmp) {
-                $why = 'your own entry - another verifier has to punch it';
-            } elseif ((int) $c->odomtr_opening <= 0 || (int) $c->odomtr_closing <= 0) {
-                $why = 'opening or closing reading missing - the employee has not completed the entry';
-            } elseif ((int) $c->odomtr_closing < (int) $c->odomtr_opening) {
-                $why = "closing reading ({$c->odomtr_closing}) is less than the opening ({$c->odomtr_opening})";
-            } elseif (trim((string) $c->closing_filepath) === '' && trim((string) $c->offline_clossing_filepath) === '') {
-                $why = 'closing photo missing';
-            }
-            if ($why) {
-                $home->table('odo_late_uploads')->where('id', $r->id)->update(['last_error' => $why, 'updated_at' => now()]);
-                $out['failed'][(int) $r->exp_id] = $why;
+            if (strtoupper((string) $c->v_verify) === 'Y') {
+                $home->table('odo_late_uploads')->where('id', $r->id)->update(['status' => 'not_needed', 'last_error' => 'Already verified on Verify (Running Km)', 'updated_at' => now()]);
+                $out['skipped'][(int) $r->exp_id] = 'already verified on Verify (Running Km)';
                 continue;
             }
-            $n = $home->table('odo_late_uploads')->where('id', $r->id)->where('status', 'pending')
-                ->update(['status' => 'punched', 'last_error' => null, 'punched_by' => $actorUserId ?: null, 'punched_at' => now(), 'updated_at' => now()]);
-            if ($n) {
+            if ($actorEmp > 0 && (int) $c->CrBy === $actorEmp) {
+                // stays pending: someone else punches it
+                $home->table('odo_late_uploads')->where('id', $r->id)->update(['last_error' => 'your own entry - another verifier has to punch it', 'updated_at' => now()]);
+                $out['failed'][(int) $r->exp_id] = 'your own entry - another verifier has to punch it';
+                continue;
+            }
+            // ODO-AUTO-01 (point 65): the real punching, as Verify (Running Km) does it, without individual verification
+            [$ok, $why, $kind] = OdoAutoPunch::punch($conn, $yearId, (int) $r->exp_id, OdoAutoPunch::LATE, $actorUserId ?: null, $actorEmp ?: null);
+            if (! $ok && $kind !== 'check') {
+                // not allowed / technical: not punched, stays here with the reason
+                $home->table('odo_late_uploads')->where('id', $r->id)->update(['last_error' => mb_substr((string) $why, 0, 255), 'updated_at' => now()]);
+                $out['failed'][(int) $r->exp_id] = (string) $why;
+                continue;
+            }
+            if ($ok) {
+                $home->table('odo_late_uploads')->where('id', $r->id)
+                    ->update(['status' => 'punched', 'last_error' => null, 'punched_by' => $actorUserId ?: null, 'punched_at' => now(), 'updated_at' => now()]);
                 $out['ok'][] = (int) $r->exp_id;
+            } else {
+                // changed readings or an open odometer check: this entry alone goes to Verify (Running Km)
+                $home->table('odo_late_uploads')->where('id', $r->id)
+                    ->update(['status' => 'to_verify', 'last_error' => mb_substr((string) $why, 0, 255), 'punched_by' => $actorUserId ?: null, 'punched_at' => now(), 'updated_at' => now()]);
+                $out['to_verify'][(int) $r->exp_id] = (string) $why;
             }
         }
         Log::info('ODO-LATE-01 punch all', ['conn' => $conn, 'year' => $yearId, 'emp' => $empId, 'month' => $month, 'by' => $actorUserId,
-            'ok' => count($out['ok']), 'failed' => count($out['failed'])]);
+            'ok' => count($out['ok']), 'to_verify' => count($out['to_verify']), 'failed' => count($out['failed'])]);
 
         return $out;
     }
