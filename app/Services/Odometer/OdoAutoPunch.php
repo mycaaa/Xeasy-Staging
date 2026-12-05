@@ -59,11 +59,21 @@ class OdoAutoPunch
             ->pluck('source', 'exp_id')->all();
     }
 
-    private static function claimCols(): array
+    private static array $colCache = [];
+
+    /**
+     * The claim columns punching reads - only those the year table really has (5 Dec, point 67: a column present on
+     * staging but not on another server, e.g. Backdate_RM_Status, made the whole Punch All fail with 'needs a
+     * database update'). A missing optional column simply reads as empty.
+     */
+    private static function claimCols(string $conn, string $table): array
     {
-        return array_values(array_unique(array_merge(['ExpId', 'ClaimId', 'CrBy', 'CrDate', 'BillDate', 'ClaimStatus', 'v_verify', 'WType', 'With_Driver',
+        $want = array_values(array_unique(array_merge(['ExpId', 'ClaimId', 'CrBy', 'CrDate', 'BillDate', 'ClaimStatus', 'v_verify', 'WType', 'With_Driver',
             'opening_filepath', 'closing_filepath', 'offline_opening_filepath', 'offline_clossing_filepath', 'temp_punch_id', 'is_manually_edited',
-            'Backdate_Odometer_Status', 'Backdate_RM_Status', 'FilledOkay'], ClaimChangeTracker::trackedColumns())));
+            'Backdate_Odometer_Status', 'Backdate_RM_Status', 'FilledOkay', 'FilledTAmt', 'odomtr_opening', 'odomtr_closing'], ClaimChangeTracker::trackedColumns())));
+        $have = self::$colCache[$conn.'|'.$table] ??= array_flip(Schema::connection($conn)->getColumnListing($table));
+
+        return array_values(array_filter($want, fn ($c) => isset($have[$c])));
     }
 
     /** Why this entry needs a verifier (null = clean, may be punched by the system). */
@@ -153,9 +163,24 @@ class OdoAutoPunch
      */
     public static function punch(string $conn, int $yearId, int $expId, string $source, ?int $userId = null, ?int $actorEmp = null): array
     {
+        // point 67: whatever goes wrong with one entry is reported for that entry; it never stops the others
+        try {
+            return self::punchOne($conn, $yearId, $expId, $source, $userId, $actorEmp);
+        } catch (\Throwable $e) {
+            Log::error('ODO-AUTO-01 punch failed', ['conn' => $conn, 'year' => $yearId, 'exp' => $expId, 'source' => $source, 'e' => $e->getMessage()]);
+            $msg = $e instanceof \Illuminate\Database\QueryException
+                ? 'not punched - database error: '.mb_substr((string) ($e->errorInfo[2] ?? $e->getMessage()), 0, 160)
+                : 'not punched - '.mb_substr($e->getMessage(), 0, 160);
+
+            return [false, $msg, 'error'];
+        }
+    }
+
+    private static function punchOne(string $conn, int $yearId, int $expId, string $source, ?int $userId, ?int $actorEmp): array
+    {
         $db = DB::connection($conn);
         $t = "y{$yearId}_expenseclaims";
-        $c = $db->table($t)->where('ExpId', $expId)->first(self::claimCols());
+        $c = $db->table($t)->where('ExpId', $expId)->first(self::claimCols($conn, $t));
         if (! $c || (int) $c->ClaimId !== 7) {
             return [false, 'claim not found', 'error'];
         }
