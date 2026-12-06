@@ -340,22 +340,16 @@ class VerifierController extends Controller
             }
             $basePath = $this->getExpenseBasePath();
             $path = "{$basePath}/{$yearId}/{$row->CrBy}/{$row->opening_filepath}";
-            if ($url = $this->getS3Url($path)) {
-                return '<img class="rounded-sm zoom-verify-img" src="' . $url . '" width="100" height="60" />';
-            }
 
-            return '<span class="text-danger text-sm">Upload Pending</span>';
+            return '@@XEIMG@@'.base64_encode($path).'@@';   // 6 Dec 2026: filled in below, after all the page's files are checked at once
         })->addColumn('closing_image', function ($row) use ($yearId) {
             if (empty($row->closing_filepath)) {
                 return '<span class="text-danger text-sm">Upload Pending</span>';
             }
             $basePath = $this->getExpenseBasePath();
             $path = "{$basePath}/{$yearId}/{$row->CrBy}/{$row->closing_filepath}";
-            if ($url = $this->getS3Url($path)) {
-                return '<img class="rounded-sm zoom-verify-img" src="' . $url . '" width="100" height="60" />';
-            }
 
-            return '<span class="text-danger text-sm">Upload Pending</span>';
+            return '@@XEIMG@@'.base64_encode($path).'@@';   // 6 Dec 2026: filled in below, after all the page's files are checked at once
         })->editColumn('odomtr_opening', function ($row) {
             return '<input type="number"
             class="form-control form-control-sm odometer-input opening-odo text-center"
@@ -509,7 +503,44 @@ class VerifierController extends Controller
             });
         }
 
-        return $dataTable->rawColumns($rawColumns)->with($response)->make(true);
+        $json = $dataTable->rawColumns($rawColumns)->with($response)->make(true);
+
+        return $this->fillImageCells($json, ['opening_image', 'closing_image']);
+    }
+
+    /**
+     * 6 Dec 2026 (go-live speed): the photo cells of a list page are filled in one go - every file of the page is
+     * checked on S3 at the same time (ClaimStorage::primeLocate) instead of one after the other.
+     */
+    protected function fillImageCells($json, array $cols)
+    {
+        try {
+            $data = $json->getData(true);
+            $paths = [];
+            foreach ($data['data'] ?? [] as $row) {
+                foreach ($cols as $c) {
+                    if (preg_match('/^@@XEIMG@@([A-Za-z0-9+\/=]+)@@$/', (string) ($row[$c] ?? ''), $m)) {
+                        $paths[] = base64_decode($m[1]);
+                    }
+                }
+            }
+            \App\Support\ClaimStorage::primeLocate($paths);
+            foreach ($data['data'] ?? [] as $i => $row) {
+                foreach ($cols as $c) {
+                    if (preg_match('/^@@XEIMG@@([A-Za-z0-9+\/=]+)@@$/', (string) ($row[$c] ?? ''), $m)) {
+                        $url = $this->getS3Url(base64_decode($m[1]));
+                        $data['data'][$i][$c] = $url
+                            ? '<img class="rounded-sm zoom-verify-img" src="'.e($url).'" width="100" height="60" />'
+                            : '<span class="text-danger text-sm">Upload Pending</span>';
+                    }
+                }
+            }
+            $json->setData($data);
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('fillImageCells: '.$e->getMessage());
+        }
+
+        return $json;
     }
 
     public function exportRunningKm(Request $request)
@@ -1817,8 +1848,9 @@ class VerifierController extends Controller
         // verifier screen from loading; the file just shows as missing.
         try {
             $disk = Storage::disk('s3');
-            $path = \App\Support\ClaimStorage::resolve($path); // S3-FOLDER-01: new or old company folder
-            if (!$disk->exists($path)) {
+            // S3-FOLDER-01: new or old company folder; 6 Dec 2026: remembered, see ClaimStorage::locate
+            $path = \App\Support\ClaimStorage::locate($path);
+            if ($path === null) {
                 return null;
             }
             if ($disk instanceof FilesystemAdapter && method_exists($disk, 'url')) {
