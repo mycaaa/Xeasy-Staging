@@ -27,9 +27,14 @@ class MeasureRequestTime
         $queries = 0;
         $dbMs = 0.0;
         $slowest = [];
-        DB::listen(function (QueryExecuted $q) use (&$queries, &$dbMs, &$slowest) {
+        $repeat = [];
+        DB::listen(function (QueryExecuted $q) use (&$queries, &$dbMs, &$slowest, &$repeat) {
             $queries++;
             $dbMs += $q->time;
+            if ($queries <= 5000) {
+                $k = $q->connectionName.' '.mb_substr(preg_replace('/\s+/', ' ', $q->sql), 0, 160);
+                $repeat[$k] = [($repeat[$k][0] ?? 0) + 1, ($repeat[$k][1] ?? 0) + $q->time];
+            }
             if ($q->time >= 50) {
                 $slowest[] = [round($q->time), $q->connectionName, mb_substr(preg_replace('/\s+/', ' ', $q->sql), 0, 300)];
             }
@@ -45,7 +50,12 @@ class MeasureRequestTime
             if ($request->query('_prof') && auth()->check() && method_exists(auth()->user(), 'hasRole') && auth()->user()->hasRole('Super Admin')) {
                 $top = $slowest;
                 usort($top, fn ($a, $b) => $b[0] <=> $a[0]);
-                $response->headers->set('X-Prof', base64_encode(json_encode(array_slice($top, 0, 8), JSON_UNESCAPED_SLASHES)));
+                uasort($repeat, fn ($a, $b) => $b[1] <=> $a[1]);
+                $rep = [];
+                foreach (array_slice($repeat, 0, 8, true) as $k => $v) {
+                    $rep[] = [$v[0], round($v[1]), $k];
+                }
+                $response->headers->set('X-Prof', base64_encode(json_encode(['slowest' => array_slice($top, 0, 8), 'by_sql' => $rep], JSON_UNESCAPED_SLASHES)));
             }
         } catch (\Throwable $e) {
             // streamed / binary responses
