@@ -40,6 +40,13 @@ class MeasureRequestTime
         $ms = (microtime(true) - $start) * 1000;
         try {
             $response->headers->set('Server-Timing', sprintf('app;dur=%.0f, db;dur=%.0f;desc="%d queries"', $ms, $dbMs, $queries));
+            // 6 Dec 2026: ?_prof=1 by a Super Admin adds the slowest queries (SQL text only, no values) as a header,
+            // to find what is slow on the live server, where tinker is not available
+            if ($request->query('_prof') && auth()->check() && method_exists(auth()->user(), 'hasRole') && auth()->user()->hasRole('Super Admin')) {
+                $top = $slowest;
+                usort($top, fn ($a, $b) => $b[0] <=> $a[0]);
+                $response->headers->set('X-Prof', base64_encode(json_encode(array_slice($top, 0, 8), JSON_UNESCAPED_SLASHES)));
+            }
         } catch (\Throwable $e) {
             // streamed / binary responses
         }
