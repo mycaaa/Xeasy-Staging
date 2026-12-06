@@ -29,21 +29,44 @@ class VehicleRateGaps
                 DB::raw('SUM(CASE WHEN COALESCE(RatePerKM,0) = 0 THEN 1 ELSE 0 END) AS zero_rate'), DB::raw('MAX(BillDate) AS last_bill'))
             ->get()->keyBy('CrBy');
 
+        // 6 Dec 2026: the employees, their latest eligibility and latest vehicle are read as three plain queries and
+        // joined here - one query joining grouped sub-queries took 21 s on the live HR database (0.1 s on staging)
         $hr = DB::connection($hrConn);
-        $latest = $hr->table('hrm_employee_eligibility')->where('Status', 'A')->groupBy('EmployeeID')->select('EmployeeID', DB::raw('MAX(EligibilityId) AS mid'));
-        $veh = $hr->table('hrm_employee_vehicle')->where('status', 'A')->groupBy('EmployeeID')->select('EmployeeID', DB::raw('MAX(id) AS vid'));
         $emps = $hr->table('hrm_employee as e')
             ->join('hrm_employee_general as g', 'g.EmployeeID', '=', 'e.EmployeeID')
             ->leftJoin('core_departments as d', 'd.id', '=', 'g.DepartmentId')
             ->leftJoin('hrm_grade as gr', 'gr.GradeId', '=', 'g.GradeId')
-            ->leftJoinSub($latest, 'm', 'm.EmployeeID', '=', 'e.EmployeeID')
-            ->leftJoin('hrm_employee_eligibility as el', 'el.EligibilityId', '=', 'm.mid')
-            ->leftJoinSub($veh, 'vm', 'vm.EmployeeID', '=', 'e.EmployeeID')
-            ->leftJoin('hrm_employee_vehicle as v', 'v.id', '=', 'vm.vid')
             ->where('e.EmpStatus', 'A')
-            ->select('e.EmployeeID', 'e.EmpCode', DB::raw("TRIM(CONCAT_WS(' ', e.Fname, NULLIF(e.Sname,''), e.Lname)) AS name"), 'd.department_name', 'gr.GradeValue AS grade',
-                'el.Travel_TwoWeeKM', 'el.Travel_FourWeeKM', 'el.VehiclePolicy', 'v.id AS vehicle_id', 'v.vehicle_type', 'v.vehiclevalue', 'v.price')
+            ->select('e.EmployeeID', 'e.EmpCode', DB::raw("TRIM(CONCAT_WS(' ', e.Fname, NULLIF(e.Sname,''), e.Lname)) AS name"), 'd.department_name', 'gr.GradeValue AS grade')
             ->get();
+        $ids = $emps->pluck('EmployeeID')->map(fn ($v) => (int) $v)->all();
+        $elig = [];
+        $vehs = [];
+        foreach (array_chunk($ids, 1000) as $chunk) {
+            $eIds = $hr->table('hrm_employee_eligibility')->where('Status', 'A')->whereIn('EmployeeID', $chunk)->groupBy('EmployeeID')->pluck(DB::raw('MAX(EligibilityId)'))->all();
+            foreach (array_chunk($eIds, 1000) as $c2) {
+                foreach ($hr->table('hrm_employee_eligibility')->whereIn('EligibilityId', $c2)->get(['EmployeeID', 'Travel_TwoWeeKM', 'Travel_FourWeeKM', 'VehiclePolicy']) as $r) {
+                    $elig[(int) $r->EmployeeID] = $r;
+                }
+            }
+            $vIds = $hr->table('hrm_employee_vehicle')->where('status', 'A')->whereIn('EmployeeID', $chunk)->groupBy('EmployeeID')->pluck(DB::raw('MAX(id)'))->all();
+            foreach (array_chunk($vIds, 1000) as $c2) {
+                foreach ($hr->table('hrm_employee_vehicle')->whereIn('id', $c2)->get(['id', 'EmployeeID', 'vehicle_type', 'vehiclevalue', 'price']) as $r) {
+                    $vehs[(int) $r->EmployeeID] = $r;
+                }
+            }
+        }
+        foreach ($emps as $e) {
+            $el = $elig[(int) $e->EmployeeID] ?? null;
+            $v = $vehs[(int) $e->EmployeeID] ?? null;
+            $e->Travel_TwoWeeKM = $el->Travel_TwoWeeKM ?? null;
+            $e->Travel_FourWeeKM = $el->Travel_FourWeeKM ?? null;
+            $e->VehiclePolicy = $el->VehiclePolicy ?? null;
+            $e->vehicle_id = $v->id ?? null;
+            $e->vehicle_type = $v->vehicle_type ?? null;
+            $e->vehiclevalue = $v->vehiclevalue ?? null;
+            $e->price = $v->price ?? null;
+        }
 
         $rate = fn ($v) => (float) preg_replace('/[^0-9.]/', '', (string) $v);
         $out = [];
