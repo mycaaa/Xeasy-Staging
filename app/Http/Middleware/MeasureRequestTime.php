@@ -32,7 +32,7 @@ class MeasureRequestTime
             $queries++;
             $dbMs += $q->time;
             if ($queries <= 5000) {
-                $k = $q->connectionName.' '.mb_substr(preg_replace('/\s+/', ' ', $q->sql), 0, 160);
+                $k = $q->connectionName.' '.mb_substr(preg_replace('/\s+/', ' ', $q->sql), 0, 110);
                 $repeat[$k] = [($repeat[$k][0] ?? 0) + 1, ($repeat[$k][1] ?? 0) + $q->time];
             }
             if ($q->time >= 50) {
@@ -55,7 +55,14 @@ class MeasureRequestTime
                 foreach (array_slice($repeat, 0, 8, true) as $k => $v) {
                     $rep[] = [$v[0], round($v[1]), $k];
                 }
-                $response->headers->set('X-Prof', base64_encode(json_encode(['slowest' => array_slice($top, 0, 8), 'by_sql' => $rep], JSON_UNESCAPED_SLASHES)));
+                // kept small: the web server's proxy refuses a response whose headers are over about 4 KB (502)
+                $cut = fn ($rows, $i) => array_map(function ($r) use ($i) { $r[$i] = mb_substr($r[$i], 0, 110); return $r; }, $rows);
+                $payload = ['slowest' => $cut(array_slice($top, 0, 4), 2), 'by_sql' => $cut(array_slice($rep, 0, 6), 2)];
+                $enc = base64_encode(json_encode($payload, JSON_UNESCAPED_SLASHES));
+                if (strlen($enc) > 2800) {
+                    $enc = base64_encode(json_encode(['slowest' => $cut(array_slice($top, 0, 2), 2), 'by_sql' => $cut(array_slice($rep, 0, 3), 2)], JSON_UNESCAPED_SLASHES));
+                }
+                $response->headers->set('X-Prof', substr($enc, 0, 2800));
             }
         } catch (\Throwable $e) {
             // streamed / binary responses
