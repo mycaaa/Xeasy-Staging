@@ -38,11 +38,27 @@ class EligibilityEffectiveDate
     public static function overrides(string $conn, int $employeeId): array
     {
         try {
-            if (! Schema::connection($conn)->hasTable(self::TABLE)) {
+            if (! \App\Support\Memo::hasTable($conn, self::TABLE)) {
                 return [];
             }
 
-            return DB::connection($conn)->table(self::TABLE)->where('employee_id', $employeeId)->pluck('effective_from', 'eligibility_id')
+            // PERF-01: per employee, a few seconds (set() clears it)
+            return \App\Support\Memo::remember("eligeff|{$conn}|{$employeeId}", fn () => DB::connection($conn)->table(self::TABLE)->where('employee_id', $employeeId)
+                ->pluck('effective_from', 'eligibility_id')->map(fn ($d) => substr((string) $d, 0, 10))->all(), 20);
+        } catch (\Throwable $e) {
+            return [];
+        }
+    }
+
+    /** @return array<int, string> eligibility_id => Y-m-d, HR overrides for many employees in one query (6 Dec: report speed) */
+    public static function overridesFor(string $conn, array $employeeIds): array
+    {
+        try {
+            if (! $employeeIds || ! Schema::connection($conn)->hasTable(self::TABLE)) {
+                return [];
+            }
+
+            return DB::connection($conn)->table(self::TABLE)->whereIn('employee_id', array_map('intval', $employeeIds))->pluck('effective_from', 'eligibility_id')
                 ->map(fn ($d) => substr((string) $d, 0, 10))->all();
         } catch (\Throwable $e) {
             return [];
@@ -52,8 +68,8 @@ class EligibilityEffectiveDate
     /** The eligibility row in force on the bill date (id), or null. */
     public static function rowFor(string $hrimsConn, string $expConn, int $employeeId, string $billDate): ?int
     {
-        $rows = DB::connection($hrimsConn)->table('hrm_employee_eligibility')->where('EmployeeID', $employeeId)
-            ->get(['EligibilityId', 'EligCreatedDate']);
+        $rows = \App\Support\Memo::remember("eligrows|{$hrimsConn}|{$employeeId}", fn () => DB::connection($hrimsConn)->table('hrm_employee_eligibility')
+            ->where('EmployeeID', $employeeId)->get(['EligibilityId', 'EligCreatedDate']), 20);
         if ($rows->count() < 2) {
             return null;
         }
@@ -80,5 +96,6 @@ class EligibilityEffectiveDate
             ['eligibility_id' => $eligibilityId],
             ['employee_id' => $employeeId, 'effective_from' => date('Y-m-d', strtotime($date)), 'set_by' => $by, 'remark' => $remark ? mb_substr($remark, 0, 255) : null, 'updated_at' => now()]
         );
+        \App\Support\Memo::forget("eligeff|{$conn}|{$employeeId}");
     }
 }

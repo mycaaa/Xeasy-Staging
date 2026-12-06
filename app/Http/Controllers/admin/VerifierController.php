@@ -290,6 +290,22 @@ class VerifierController extends Controller
         }
 
         $rateCache = [];
+        \App\Http\Controllers\admin\RateController::$listMode = true;   // PERF-01: read-only list
+        // PERF-01 (6 Dec): load per-employee and per-claim lookups for the whole filtered list in a few queries
+        // instead of ~15 queries per row (28 s for one page on xeasy)
+        $manualWait = [];
+        $manualPrimed = false;
+        try {
+            $ids = (clone $query)->select('e.ExpId', 'e.CrBy')->get();
+            if ($ids->count() <= 5000) {
+                \App\Http\Controllers\admin\RateController::primeForEmployees($ids->pluck('CrBy')->all());
+                \App\Services\Claims\RunningKmRate::prime($lateConn, (int) $yearId, $ids->pluck('ExpId')->all());
+                $manualWait = \App\Services\Claims\OdoManualPunch::ready()
+                    ? array_flip(\App\Services\Claims\OdoManualPunch::pendingIds($lateConn, (int) $yearId, $ids->pluck('ExpId')->map(fn ($v) => (int) $v)->all())) : [];
+                $manualPrimed = true;
+            }
+        } catch (\Throwable $e) {
+        }
         $resolveRowRate = function ($row) use (&$rateCache) {
             // RATE-WTYPE-01 (24 Nov 2026): the rate shown is the one Verify will use - a rate set by hand, else the
             // employee's eligible rate for the vehicle type on the reading (was the rate stored from the app, which
@@ -358,9 +374,9 @@ class VerifierController extends Controller
         data-expid="' . $row->ExpId . '"
         data-type="verifyremark"
         value="' . ($row->VerifyTRemark ?? '') . '" />';
-        })->editColumn('TotKm', function ($row) use ($lateMap) {
+        })->editColumn('TotKm', function ($row) use ($lateMap, $manualWait, &$manualPrimed) {
             // ODO-PUNCH-01: readings changed by the employee wait for the punching team before they can be verified
-            $wait = \App\Services\Claims\OdoManualPunch::pendingIds((string) session('expense_connection'), (int) session('year_id'), [(int) $row->ExpId])
+            $wait = (! empty($manualPrimed) ? isset($manualWait[(int) $row->ExpId]) : \App\Services\Claims\OdoManualPunch::pendingIds((string) session('expense_connection'), (int) session('year_id'), [(int) $row->ExpId]))
                 ? '<span class="badge bg-warning text-dark d-block mt-1" title="The employee changed the readings by hand: Data Punch > Odometer readings changed">Waiting for punching</span>' : '';
 
             // ODO-AUTO-01: a late upload sent here by Punch All because a check failed

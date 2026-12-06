@@ -725,6 +725,10 @@ if (!function_exists('getCurrentMonthActivityAdvances')) {
     {
         try {
             $conn = session('expense_connection') ?: 'expense';
+            // 6 Dec 2026: a company database without the advance module tables (VVNR on xeasy) simply has no advances
+            if (! \App\Support\Memo::hasTable($conn, 'advance_requests') || ! \App\Support\Memo::hasTable($conn, 'advance_request_employees')) {
+                return [];
+            }
             $imprestExclusion = buildAdvanceImprestExclusionSql($conn, 'ar', 'ara', 'art');
 
             $sql = "
@@ -901,6 +905,10 @@ if (!function_exists('getCurrentMonthExpenseAdvances')) {
     {
         try {
             $conn = session('expense_connection') ?: 'expense';
+            // 6 Dec 2026: a company database without the advance module tables (VVNR on xeasy) simply has no advances
+            if (! \App\Support\Memo::hasTable($conn, 'advance_requests') || ! \App\Support\Memo::hasTable($conn, 'advance_request_employees')) {
+                return [];
+            }
             $imprestExclusion = buildAdvanceImprestExclusionSql($conn, 'ar', 'ara', 'art');
 
             $sql = "
@@ -969,6 +977,10 @@ if (!function_exists('getAllPaidAdvances')) {
     {
         try {
             $conn = session('expense_connection') ?: 'expense';
+            // 6 Dec 2026: a company database without the advance module tables (VVNR on xeasy) simply has no advances
+            if (! \App\Support\Memo::hasTable($conn, 'advance_requests') || ! \App\Support\Memo::hasTable($conn, 'advance_request_employees')) {
+                return [];
+            }
             $imprestExclusion = buildAdvanceImprestExclusionSql($conn, 'ar', 'ara', 'art');
 
             $sql = "

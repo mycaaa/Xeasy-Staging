@@ -7,7 +7,7 @@ $generalActivityDetails = [];
 // Check all advance amounts in ledgerData that are for Activity purpose
 for ($i = 1; $i <= 4; $i++) {
 
-    $advanceAmt = @$ledgerData['advance_amt_' . $i] ?? 0;
+    $advanceAmt = $ledgerData['advance_amt_' . $i] ?? 0;
     $advancePurpose = $ledgerData['advance_purpose_' . $i] ?? '' ;
     $advanceMonth = $ledgerData['advance_month_' . $i] ?? '' ;
     $advanceDate = $ledgerData['advance_date_' . $i] ?? '' ;

@@ -57,6 +57,9 @@
     .fnf-pre-panel { border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 12px; background: #fbfcfe; }
     .fnf-pre-panel .form-check { margin-bottom: 2px; font-size: 13px; }
     .fnf-fu-list { max-height: 220px; overflow: auto; font-size: 13px; }
+    /* 6 Dec: the action button stays in view when the table scrolls sideways */
+    .fnf-table th:last-child, .fnf-table td:last-child { position: sticky; right: 0; background: #fff; box-shadow: -6px 0 8px -6px rgba(15,23,42,.18); z-index: 1; }
+    .fnf-table thead th:last-child { background: var(--bs-table-bg, #fff); }
     .fnf-fu-list > div { border-left: 3px solid #cbd5e1; padding: 2px 8px; margin-bottom: 6px; }
 </style>
 <div class="page-content"><div class="container-fluid xe-screen">

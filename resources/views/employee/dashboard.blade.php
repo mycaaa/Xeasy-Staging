@@ -26,7 +26,7 @@
                                 <span class="ms-2">{{ session('department_name', '') }}</span>
                             </p>
                         </div>
-                        <div class="mt-3 mt-lg-0 d-flex align-items-center gap-2">
+                        <div class="mt-3 mt-lg-0 d-flex align-items-center gap-2 flex-wrap">{{-- 6 Dec: wraps on a phone (the month box ran off the screen) --}}
                             {{-- Closed Month Filter Dropdown --}}
                             @php
                                 $monthFullNames = [
@@ -1397,7 +1397,7 @@
     <div id="dashLightbox" class="mcv-lightbox" onclick="closeDashLightbox()">
         <div class="mcv-lightbox-box" onclick="event.stopPropagation()">
             <button type="button" class="mcv-lightbox-close" onclick="closeDashLightbox()" title="Close">&times;</button>
-            <img id="dashLightboxImg" class="mcv-lightbox-img" src="" alt="Enlarged Document">
+            <img id="dashLightboxImg" class="mcv-lightbox-img" alt="Enlarged Document">
         </div>
     </div>
 @endsection

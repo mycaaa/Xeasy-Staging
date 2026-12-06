@@ -23,6 +23,7 @@
 .mcv-topbar-title i { font-size: 1.2rem; color: #15648C; }
 .mcv-topbar-sub { font-size: .74rem; color: #94a3b8; margin-top: 2px; }
 .mcv-topbar-actions { display: flex; gap: 8px; flex-shrink: 0; }
+@media (max-width: 576px) { .mcv-topbar-actions { flex-wrap: wrap; flex-shrink: 1; } } /* 6 Dec: buttons wrap on a phone */
 .mcv-btn-h {
     display: inline-flex; align-items: center; gap: 5px;
     padding: 7px 14px; border-radius: 8px; border: none;
@@ -1023,7 +1024,7 @@
 <div id="mcvLightbox" class="mcv-lightbox" onclick="closeLightbox()">
     <div class="mcv-lightbox-box" onclick="event.stopPropagation()">
         <button type="button" class="mcv-lightbox-close" onclick="closeLightbox()" title="Close">&times;</button>
-        <img id="mcvLightboxImg" class="mcv-lightbox-img" src="" alt="Enlarged Document">
+        <img id="mcvLightboxImg" class="mcv-lightbox-img" alt="Enlarged Document">{{-- 6 Dec: no empty src (the browser fetched the page itself as an image) --}}
     </div>
 </div>
 
@@ -1559,7 +1560,7 @@ function showDayDetailModal(month, type, totClaim, claimedAmt, verifiedClaim, ve
     let amtStrip = `
     <div class="mcv-amt-strip mb-3">
         <div class="mcv-amt-cell"><div class="lbl">Claimed</div><div class="val val-cl">${rp(claimedAmt||0)}</div></div>
-        <div class="mcv-amt-cell"><div class="lbl">Verified</div><div class="val val-vf">${verifiedAmt ? rp(verifiedAmt) : '—'}</div></div>
+        <div class="mcv-amt-cell"><div class="lbl">${type === 'open' ? 'Confirmed by you' : 'Verified'}</div><div class="val val-vf">${verifiedAmt ? rp(verifiedAmt) : '—'}</div></div>
         <div class="mcv-amt-cell"><div class="lbl">Approved</div><div class="val val-ap">${approvedAmt ? rp(approvedAmt) : '—'}</div></div>
         <div class="mcv-amt-cell"><div class="lbl">Financed</div><div class="val val-fn">${financedAmt ? rp(financedAmt) : '—'}</div></div>
     </div>`;

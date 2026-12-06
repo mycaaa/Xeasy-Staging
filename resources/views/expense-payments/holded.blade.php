@@ -109,7 +109,7 @@
                 </a>
                 <a href="{{ route('expense-payments.index', ['chkval' => 6, 'v' => request('v', 0)]) }}"
                     class="btn btn-sm {{ request('chkval') == 6 ? 'btn-secondary' : 'btn-outline-secondary' }}">
-                    Holded
+                    On hold
                 </a>
                 <a href="{{ route('expense-payments.index', ['chkval' => 3, 'v' => request('v', 0), 'export_filter' => 0]) }}"
                     class="btn btn-sm {{ request('chkval') == 3 ? 'btn-warning' : 'btn-outline-warning' }}">
@@ -131,7 +131,7 @@
                         <div class="col-md-12">
                             <div class="d-flex justify-content-between align-items-center flex-wrap gap-3">
                                 <div>
-                                    <b style="font-size: 16px;">Holded List</b>
+                                    <b style="font-size: 16px;">On hold list</b>
                                 </div>
 
                                 <form method="GET" action="{{ route('expense-payments.index') }}" id="filterForm"

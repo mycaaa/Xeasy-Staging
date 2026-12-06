@@ -245,7 +245,7 @@
                     <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                 </div>
                 <div class="modal-body text-center">
-                    <img alt="Bill or document image" id="previewImage" src="" style="max-width: 100%; max-height: 80vh;">
+                    <img alt="Bill or document image" id="previewImage" style="max-width: 100%; max-height: 80vh;">
                 </div>
             </div>
         </div>

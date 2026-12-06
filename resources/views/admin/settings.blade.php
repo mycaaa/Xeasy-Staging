@@ -116,7 +116,7 @@
                                                             <button type="button" id="deleteLogoBtn"
                                                                 class="btn btn-danger btn-sm d-none">Delete</button>
                                                             <div id="imageViewer" class="mt-2 d-none">
-                                                                <img id="logoLivePreview" src="" alt="Live Preview"
+                                                                <img id="logoLivePreview" alt="Live Preview"
                                                                     style="max-width: 150px;">
                                                             </div>
                                                         </div>
@@ -1532,7 +1532,7 @@
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
                 <div class="modal-body" id="viewerContainer" style="position: relative; overflow: auto;">
-                    <img id="logoModalImage" src="" alt="Logo Preview"
+                    <img id="logoModalImage" alt="Logo Preview"
                         style="max-width: 100%; max-height: 80vh; display: none;">
                 </div>
                 <div class="modal-footer">

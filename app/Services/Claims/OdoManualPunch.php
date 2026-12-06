@@ -20,7 +20,7 @@ class OdoManualPunch
     public static function ready(): bool
     {
         try {
-            return Schema::connection(self::home())->hasTable('odo_manual_readings') && (bool) config('claim_process.odo_manual_to_punch', true);
+            return \App\Support\Memo::hasTable(self::home(), 'odo_manual_readings') && (bool) config('claim_process.odo_manual_to_punch', true);
         } catch (\Throwable $e) {
             return false;
         }

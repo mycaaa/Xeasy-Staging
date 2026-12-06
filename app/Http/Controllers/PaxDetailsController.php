@@ -217,7 +217,7 @@ class PaxDetailsController extends Controller
                             'gender' => $emp->Gender ?? null,
                             'reporting_manager_id' => $emp->ReportingManagerID ?? null,
                             'emp_status' => $emp->EmpStatus ?? null,
-                            'eligibility' => $this->getEmployeeEligibility($emp->EmployeeID, $claimId, $comId),
+                            'eligibility' => $this->getEmployeeEligibility($emp->EmployeeID, $claimId, $targetCompanyId),   // 6 Dec: was an undefined $comId
                             'is_valid' => true
                         ];
                         $participantArray[] = $empDetails;

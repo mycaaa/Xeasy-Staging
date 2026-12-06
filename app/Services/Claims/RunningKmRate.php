@@ -16,7 +16,7 @@ class RunningKmRate
     public static function ready(): bool
     {
         try {
-            return Schema::hasTable('running_km_rate_logs');
+            return \App\Support\Memo::hasTable(null, 'running_km_rate_logs');
         } catch (\Throwable $e) {
             return false;
         }
@@ -28,12 +28,34 @@ class RunningKmRate
         if (! self::ready()) {
             return null;
         }
-        $r = DB::table('running_km_rate_logs')->where('conn', $conn)->where('year_id', $yearId)->where('exp_id', $expId)->orderByDesc('id')->first();
+        // PERF-01: asked several times per row on Verify (Running Km); log() clears it
+        $r = \App\Support\Memo::remember("rkmrate|{$conn}|{$yearId}|{$expId}", fn () => DB::table('running_km_rate_logs')->where('conn', $conn)
+            ->where('year_id', $yearId)->where('exp_id', $expId)->orderByDesc('id')->first(), 20);
         if (! $r || $r->action !== 'manual') {
             return null;
         }
 
         return ['rate' => (float) $r->new_rate, 'reason' => (string) $r->reason, 'by' => (string) $r->user_name, 'at' => (string) $r->created_at];
+    }
+
+    /** PERF-01: load the latest rate log of many claims at once into the request memory (lists). */
+    public static function prime(string $conn, int $yearId, array $expIds): void
+    {
+        if (! $expIds || ! self::ready()) {
+            return;
+        }
+        $last = [];
+        foreach (array_chunk(array_map('intval', $expIds), 2000) as $chunk) {
+            $ids = DB::table('running_km_rate_logs')->where('conn', $conn)->where('year_id', $yearId)->whereIn('exp_id', $chunk)
+                ->groupBy('exp_id')->selectRaw('MAX(id) AS id')->pluck('id')->all();
+            foreach ($ids ? DB::table('running_km_rate_logs')->whereIn('id', $ids)->get() : [] as $r) {
+                $last[(int) $r->exp_id] = $r;
+            }
+        }
+        foreach ($expIds as $e) {
+            $r = $last[(int) $e] ?? null;
+            \App\Support\Memo::remember("rkmrate|{$conn}|{$yearId}|".(int) $e, fn () => $r, 20);
+        }
     }
 
     /** ExpIds (of these) with a hand-set rate in force. */
@@ -51,6 +73,7 @@ class RunningKmRate
     public static function log(array $row): void
     {
         DB::table('running_km_rate_logs')->insert($row + ['created_at' => now(), 'updated_at' => now()]);
+        \App\Support\Memo::forget('rkmrate|');
     }
 
     public static function history(string $conn, int $yearId, int $expId)

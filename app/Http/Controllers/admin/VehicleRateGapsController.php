@@ -69,10 +69,8 @@ class VehicleRateGapsController extends Controller
             ->orderByDesc('el.EligCreatedDate')->orderByDesc('el.EligibilityId')->limit(300)
             ->get(['el.EligibilityId', 'el.EmployeeID', 'e.EmpCode', DB::raw("TRIM(CONCAT_WS(' ', e.Fname, NULLIF(e.Sname,''), e.Lname)) AS name"), 'el.VehiclePolicy', 'el.Travel_TwoWeeKM', 'el.Travel_FourWeeKM', 'el.EligCreatedDate', 'el.Status']);
         $conn = (string) (session('expense_connection') ?: 'expense');
-        $ov = [];
-        foreach ($rows->pluck('EmployeeID')->unique() as $emp) {
-            $ov += EligibilityEffectiveDate::overrides($conn, (int) $emp);
-        }
+        // one query for all employees (was one per employee: 22 s on xeasy, 6 Dec)
+        $ov = EligibilityEffectiveDate::overridesFor($conn, $rows->pluck('EmployeeID')->unique()->all());
         foreach ($rows as $r) {
             $r->effective_from = $ov[(int) $r->EligibilityId] ?? substr((string) $r->EligCreatedDate, 0, 10);
             $r->overridden = isset($ov[(int) $r->EligibilityId]);

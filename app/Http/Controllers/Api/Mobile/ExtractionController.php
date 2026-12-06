@@ -34,8 +34,10 @@ class ExtractionController extends BaseMobileController
 
         $expenseConn = $this->getExpenseConnection($comId);
 
-        // Get API endpoint for this claim type
-        $apiDetails = DB::connection($expenseConn)
+        // Get API endpoint for this claim type. 6 Dec 2026: the bill-reading API list is one list for all companies; a
+        // company database without its own api_list (VVNR on xeasy) uses the main one instead of failing the upload
+        $apiConn = \App\Support\Memo::hasTable($expenseConn, 'api_list') ? $expenseConn : (string) config('database.default');
+        $apiDetails = DB::connection($apiConn)
             ->table('api_list')
             ->where('claim_id', $claimId)
             ->where('status', 1)
@@ -775,7 +777,7 @@ class ExtractionController extends BaseMobileController
 
                 // Insert into expenseclaims
                 $newExpId = DB::connection($expenseConn)->table("y{$yearId}_expenseclaims")->insertGetId([
-                    'DateEntryRemark' => $remark,
+                    'DateEntryRemark' => (string) ($remark ?? ''),   // 6 Dec: the column is NOT NULL - an activity bill sent without a remark failed
                     'CrBy' => $empId,
                     'CrDate' => now(),
                     'ClaimYearId' => $yearId,

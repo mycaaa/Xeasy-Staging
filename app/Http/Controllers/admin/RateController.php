@@ -10,6 +10,9 @@ use Carbon\Carbon;
 
 class RateController extends Controller
 {
+    /** PERF-01: set by read-only list screens so repeated km totals are remembered for the request */
+    public static bool $listMode = false;
+
     // Constants for vehicle types
     const VEHICLE_TYPE_TWO_WHEELER = 2;
     const VEHICLE_TYPE_FOUR_WHEELER = 4;
@@ -91,7 +94,7 @@ class RateController extends Controller
                 ? \App\Services\Rates\EligibilityEffectiveDate::rowFor('hrims', (string) (session('expense_connection') ?: 'expense'), (int) $employeeId, (string) $billDate)
                 : null;
             if ($inForce) {
-                $row = (clone $query)->where('el.EligibilityId', $inForce)->first();
+                $row = \App\Support\Memo::remember("elpol|{$employeeId}|{$inForce}", fn () => (clone $query)->where('el.EligibilityId', $inForce)->first(), 20);
                 if ($row) {
                     $this->lastRateInfo['eligibility_id'] = $inForce;
 
@@ -99,6 +102,9 @@ class RateController extends Controller
                 }
             }
             $query->where('el.Status', 'A');
+
+            // PERF-01: the employee's active eligibility, asked for every row of a list
+            return \App\Support\Memo::remember("elpol|{$employeeId}|A", fn () => $query->first(), 20);
         }
         return $query->first();
     }
@@ -110,6 +116,111 @@ class RateController extends Controller
      * @return array
      */
     private function fetchEmployeeVehicle($empCode, $employeeId = null)
+    {
+        // PERF-01: the same employee's vehicle is asked for every row of a list
+        $conn = (string) session('expense_connection');
+
+        return \App\Support\Memo::remember("empveh|{$conn}|{$empCode}|{$employeeId}", fn () => $this->fetchEmployeeVehicleNow($empCode, $employeeId), 20);
+    }
+
+    /**
+     * PERF-01: load the eligibility, effective-date, vehicle and policy data of many employees at once into the request
+     * memory, so a list (Verify Running Km) does not ask the same things for every row. Same queries, same results as
+     * the per-row path; anything not primed is still read the normal way.
+     */
+    public static function primeForEmployees(array $employeeIds): void
+    {
+        $ids = array_values(array_unique(array_filter(array_map('intval', $employeeIds))));
+        if (! $ids) {
+            return;
+        }
+        $conn = (string) session('expense_connection');
+        try {
+            $hr = DB::connection('hrims');
+            $rows = $hr->table('hrm_employee_eligibility')->whereIn('EmployeeID', $ids)->get(['EmployeeID', 'EligibilityId', 'EligCreatedDate'])->groupBy('EmployeeID');
+            foreach ($ids as $id) {
+                $list = ($rows[$id] ?? collect())->map(fn ($r) => (object) ['EligibilityId' => $r->EligibilityId, 'EligCreatedDate' => $r->EligCreatedDate])->values();
+                \App\Support\Memo::remember("eligrows|hrims|{$id}", fn () => $list, 20);
+            }
+            if (\App\Support\Memo::hasTable($conn, 'eligibility_effective_dates')) {
+                $ov = DB::connection($conn)->table('eligibility_effective_dates')->whereIn('employee_id', $ids)->get(['employee_id', 'eligibility_id', 'effective_from'])->groupBy('employee_id');
+                foreach ($ids as $id) {
+                    $m = ($ov[$id] ?? collect())->mapWithKeys(fn ($r) => [(int) $r->eligibility_id => substr((string) $r->effective_from, 0, 10)])->all();
+                    \App\Support\Memo::remember("eligeff|{$conn}|{$id}", fn () => $m, 20);
+                }
+            }
+            // every eligibility row of these employees (joined as fetchEmployeePolicy does): by row id (the row in force
+            // on a bill date) and the first active one
+            $all = $hr->table('hrm_employee_eligibility as el')->leftJoin('hrm_employee_general as g', 'el.EmployeeID', '=', 'g.EmployeeID')
+                ->leftJoin('hrm_employee as e', 'el.EmployeeID', '=', 'e.EmployeeID')
+                ->select('el.Travel_TwoWeeKM', 'el.Travel_FourWeeKM', 'el.old_Travel_FourWeeKM', 'el.VehiclePolicy', 'el.old_VehiclePolicy', 'e.EmployeeID', 'e.EmpCode', 'g.GradeId',
+                    'el.EmployeeID as _emp', 'el.EligibilityId as _eid', 'el.Status as _st')
+                ->whereIn('el.EmployeeID', $ids)->get();
+            $firstA = [];
+            $clean = function ($r) {
+                $c = clone $r;
+                unset($c->_emp, $c->_eid, $c->_st);
+
+                return $c;
+            };
+            foreach ($all as $r) {
+                $row = $clean($r);
+                \App\Support\Memo::remember('elpol|'.(int) $r->_emp.'|'.(int) $r->_eid, fn () => $row, 20);
+                if ((string) $r->_st === 'A') {
+                    $firstA[(int) $r->_emp] ??= $row;
+                }
+            }
+            foreach ($firstA as $id => $r) {
+                \App\Support\Memo::remember("elpol|{$id}|A", fn () => $r, 20);
+            }
+            // same rule as the per-row query: latest active vehicle where EmployeeID = id OR EmpCode = code
+            $noHr = [];
+            $codes = array_values(array_filter(array_map(fn ($r) => (string) $r->EmpCode, $firstA), fn ($c) => $c !== ''));
+            $veh = $hr->table('hrm_employee_vehicle')->where('status', 'A')
+                ->where(fn ($q) => $q->whereIn('EmployeeID', $ids)->when($codes, fn ($w) => $w->orWhereIn('EmpCode', $codes)))
+                ->orderBy('id', 'DESC')->get();
+            foreach ($firstA as $id => $r) {
+                $code = (string) $r->EmpCode;
+                if ($code === '') {
+                    continue;
+                }
+                $v = $veh->first(fn ($x) => (int) $x->EmployeeID === (int) $id || (string) $x->EmpCode === $code);
+                if ($v) {
+                    $arr = self::vehicleArray($v);
+                    \App\Support\Memo::remember("empveh|{$conn}|{$code}|{$id}", fn () => $arr, 20);
+                } else {
+                    $noHr[$code] = $id;
+                }
+            }
+            // no HRIMS vehicle: the old employee_vehicle table, as the per-row path does
+            if (! empty($noHr)) {
+                $legacy = DB::connection($conn)->table('employee_vehicle')->whereIn('EmpCode', array_keys($noHr))->where('Status', 'A')->orderBy('id', 'DESC')->get()->groupBy('EmpCode');
+                foreach ($noHr as $code => $id) {
+                    $l = isset($legacy[$code]) ? $legacy[$code]->first() : null;
+                    $arr = $l ? ['OldNew' => strtolower($l->OldNew ?? ''), 'RegDate' => $l->RegDate ?? '', 'PurchaseDate' => $l->PurchaseDate ?? '',
+                        'VehicleValue' => (float) ($l->VehicleValue ?? 0), 'PolicyEntryDate' => $l->PolicyEntryDate ?? '', 'exists' => true]
+                        : ['OldNew' => '', 'RegDate' => '', 'PurchaseDate' => '', 'VehicleValue' => 0, 'PolicyEntryDate' => '', 'exists' => false];
+                    \App\Support\Memo::remember("empveh|{$conn}|{$code}|{$id}", fn () => $arr, 20);
+                }
+            }
+        } catch (\Throwable $e) {
+            // nothing primed: the normal per-row path is used
+        }
+    }
+
+    private static function vehicleArray($vehicle): array
+    {
+        return [
+            'OldNew' => strtolower($vehicle->oldnew ?? ''),
+            'RegDate' => $vehicle->registration_date ?? '',
+            'PurchaseDate' => $vehicle->purchase_date ?? '',
+            'VehicleValue' => (float) (($vehicle->vehiclevalue ?? 0) > 0 ? $vehicle->vehiclevalue : ($vehicle->price ?? 0)),
+            'PolicyEntryDate' => $vehicle->policyentrydate ?? '',
+            'exists' => true,
+        ];
+    }
+
+    private function fetchEmployeeVehicleNow($empCode, $employeeId = null)
     {
         $vehicle = null;
         try {
@@ -244,7 +355,8 @@ class RateController extends Controller
         }
         $policyId = (int)$policyId;
         // Fetch policy rate data
-        $policyRate = DB::connection('hrims')->table("hrm_master_eligibility_policy_tbl{$policyId}")->where('GradeId', $gradeId)->first();
+        // PERF-01: policy master rows do not change within a request
+        $policyRate = \App\Support\Memo::remember("polrate|{$policyId}|{$gradeId}", fn () => DB::connection('hrims')->table("hrm_master_eligibility_policy_tbl{$policyId}")->where('GradeId', $gradeId)->first(), 60);
         if (!$policyRate) {
             return $rateConfig;
         }
@@ -423,7 +535,12 @@ class RateController extends Controller
     {
         $stats = ['Year2RunKm' => 0, 'Year4RunKm' => 0, 'monthly' => $this->initializeMonthlyKilometers()];
         // Fetch all claims for the year
-        $claims = DB::connection(session('expense_connection'))->table("y{$yearId}_expenseclaims")->selectRaw('SUM(TotKm) as TotalKm, ClaimMonth, WType as VehicleType')->where('ClaimId', 7)->where('BillDate', '!=', $billDate)->whereNotIn('ClaimStatus', ['Deactivate', 'Draft'])->where('CrBy', $employeeId)->where('TotKm', '>=', 0)->groupBy('WType', 'ClaimMonth')->get();
+        $fetch = fn () => DB::connection(session('expense_connection'))->table("y{$yearId}_expenseclaims")->selectRaw('SUM(TotKm) as TotalKm, ClaimMonth, WType as VehicleType')->where('ClaimId', 7)->where('BillDate', '!=', $billDate)->whereNotIn('ClaimStatus', ['Deactivate', 'Draft'])->where('CrBy', $employeeId)->where('TotKm', '>=', 0)->groupBy('WType', 'ClaimMonth')->get();
+        // PERF-01: on a read-only list (Verify Running Km rows) the same employee's km are summed once per bill date;
+        // never while claims are being written (verify / punch), where the totals change between rows
+        $claims = self::$listMode
+            ? \App\Support\Memo::remember('kmstats|'.session('expense_connection')."|{$yearId}|{$employeeId}|{$billDate}", $fetch, 10)
+            : $fetch();
         // Process each claim
         foreach ($claims as $claim) {
             $this->processClaimKilometers($claim, $policyEntryDate, $stats);
@@ -781,18 +898,28 @@ class RateController extends Controller
             $years = DB::connection($conn)->table('financialyear')->where('Todate', '>=', $from)->where('FromDate', '<=', $billDate)->pluck('YearId');
             foreach ($years as $y) {
                 $t = "y{$y}_expenseclaims";
-                if (! \Illuminate\Support\Facades\Schema::connection($conn)->hasTable($t)) {
+                if (! \App\Support\Memo::hasTable($conn, $t)) {
                     continue;
                 }
                 try {
-                    $q = DB::connection($conn)->table($t)->where('CrBy', $employeeId)->where('ClaimId', 7)
-                        ->whereNotIn('ClaimStatus', ['Deactivate', 'Draft'])->where('BillDate', '>=', $from)->where('BillDate', '<', $billDate);
-                    // older year tables have no WType column: count their running-km claims as 4-wheeler only when the
-                    // employee's vehicle under the policy is a car (policy 12 is a car policy)
-                    if (\Illuminate\Support\Facades\Schema::connection($conn)->hasColumn($t, 'WType')) {
-                        $q->where('WType', 4);
+                    // PERF-01 (6 Dec): the employee's km per bill date in that year, read once (was one full-table sum per
+                    // row: 0.3-0.8 s each on the old year tables); the same filter and the same total as before
+                    $byDate = \App\Support\Memo::remember("lifekm|{$conn}|{$t}|{$employeeId}", function () use ($conn, $t, $employeeId) {
+                        $q = DB::connection($conn)->table($t)->where('CrBy', $employeeId)->where('ClaimId', 7)->whereNotIn('ClaimStatus', ['Deactivate', 'Draft']);
+                        // older year tables have no WType column: count their running-km claims as 4-wheeler only when the
+                        // employee's vehicle under the policy is a car (policy 12 is a car policy)
+                        if (\App\Support\Memo::remember("hasCol|{$conn}|{$t}|WType", fn () => \Illuminate\Support\Facades\Schema::connection($conn)->hasColumn($t, 'WType'), 300)) {
+                            $q->where('WType', 4);
+                        }
+
+                        return $q->groupBy('BillDate')->selectRaw('BillDate, SUM(TotKm) AS km')->pluck('km', 'BillDate')->all();
+                    }, 20);
+                    foreach ($byDate as $d => $km) {
+                        $d = (string) $d;
+                        if ($d >= (string) $from && $d < (string) $billDate) {
+                            $total += (float) $km;
+                        }
                     }
-                    $total += (float) $q->sum('TotKm');
                 } catch (\Throwable $e) {
                     \Illuminate\Support\Facades\Log::warning("RateController lifetime km {$t}: ".$e->getMessage());
                 }

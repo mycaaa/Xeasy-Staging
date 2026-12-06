@@ -412,7 +412,7 @@
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
             <div class="modal-body text-center p-3 bg-dark">
-                <img src="" id="imageModalImg" class="img-fluid rounded" style="max-height: 520px;" alt="Odometer Reading">
+                <img id="imageModalImg" class="img-fluid rounded" style="max-height: 520px;" alt="Odometer Reading">
             </div>
             <div class="modal-footer py-2 justify-content-between bg-light">
                 <span class="text-muted font-size-12" id="imageModalCaption"></span>

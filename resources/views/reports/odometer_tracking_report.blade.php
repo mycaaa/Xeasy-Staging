@@ -381,7 +381,7 @@
                                 <span class="badge bg-primary-subtle text-primary" id="modalOpenReading">0 KM</span>
                             </div>
                             <div class="card-body p-2 text-center bg-white d-flex align-items-center justify-content-center" style="min-height:300px;">
-                                <img src="" id="modalOpenImg" class="img-fluid rounded" style="max-height:340px;object-fit:contain;" alt="Opening Reading Photo">
+                                <img id="modalOpenImg" class="img-fluid rounded" style="max-height:340px;object-fit:contain;" alt="Opening Reading Photo">
                                 <div id="modalOpenNoImg" class="text-muted p-4" style="display:none;">
                                     <i class="ri-image-line fs-36 text-secondary d-block mb-2"></i>
                                     No Opening Image Uploaded
@@ -403,7 +403,7 @@
                                 <span class="badge bg-success-subtle text-success" id="modalCloseReading">0 KM</span>
                             </div>
                             <div class="card-body p-2 text-center bg-white d-flex align-items-center justify-content-center" style="min-height:300px;">
-                                <img src="" id="modalCloseImg" class="img-fluid rounded" style="max-height:340px;object-fit:contain;" alt="Closing Reading Photo">
+                                <img id="modalCloseImg" class="img-fluid rounded" style="max-height:340px;object-fit:contain;" alt="Closing Reading Photo">
                                 <div id="modalCloseNoImg" class="text-muted p-4" style="display:none;">
                                     <i class="ri-image-line fs-36 text-secondary d-block mb-2"></i>
                                     No Closing Image Uploaded

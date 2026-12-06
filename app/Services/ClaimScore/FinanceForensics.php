@@ -124,7 +124,9 @@ class FinanceForensics
         $c['unsettled'] = [
             'claims' => $this->safe(fn () => $one("SELECT COUNT(*) n, SUM(f.Finance_Amount) amt FROM $mf f JOIN $hdb.hrm_employee e ON e.EmployeeID=f.EmployeeID WHERE f.YearId=$y AND e.CompanyId=$co AND f.payment_status='Unsettled'"), []),
             'advances' => $this->safe(fn () => $one("SELECT COUNT(*) n, SUM(COALESCE(NULLIF(finance_approved_amount,0), amount)) amt FROM advance_request_activities WHERE deleted_at IS NULL AND payment_status='Unsettled'"), []),
-            'bankfile' => $this->safe(fn () => $one("SELECT SUM(status='Unsettled') n, SUM(status='Unsettled' AND ABS(excel_amount-db_amount)>1) mism FROM unsettled_payments WHERE IFNULL(company_id,$co)=$co"), []),
+            // 6 Dec: older unsettled_payments tables have no company_id (one company each) - filter only when it is there
+            'bankfile' => $this->safe(fn () => $one("SELECT SUM(status='Unsettled') n, SUM(status='Unsettled' AND ABS(excel_amount-db_amount)>1) mism FROM unsettled_payments"
+                .(\App\Support\Memo::remember('hasCol|unsettled_payments|company_id', fn () => \Illuminate\Support\Facades\Schema::connection('expense')->hasColumn('unsettled_payments', 'company_id'), 300) ? " WHERE IFNULL(company_id,$co)=$co" : '')), []),
         ];
         $c['advances'] = $this->safe(fn () => $one("SELECT COUNT(*) n, SUM(remaining_balance) bal, SUM(payment_date < DATE_SUB(CURDATE(), INTERVAL 60 DAY)) old60,
             SUM(CASE WHEN payment_date < DATE_SUB(CURDATE(), INTERVAL 60 DAY) THEN remaining_balance END) old60_bal FROM advance_request_activities WHERE deleted_at IS NULL AND payment_date IS NOT NULL AND remaining_balance>0"), []);

@@ -799,14 +799,24 @@ function formatAmount(amount) {
     return new Intl.NumberFormat('en-IN').format(amount || 0);
 }
 
+// 6 Dec: DD-MM-YYYY like the rest of Xeasy; empty or 0000-00-00 dates show '-' (were 'Invalid Date')
+function parseXeDate(v) {
+    if (!v || String(v).startsWith('0000')) return null;
+    const d = new Date(String(v).replace(' ', 'T'));
+    return isNaN(d.getTime()) ? null : d;
+}
 function formatDate(dateString) {
-    if (!dateString) return '-';
-    return new Date(dateString).toLocaleDateString('en-IN');
+    const d = parseXeDate(dateString);
+    if (!d) return '-';
+    const p = n => String(n).padStart(2, '0');
+    return `${p(d.getDate())}-${p(d.getMonth() + 1)}-${d.getFullYear()}`;
 }
 
 function formatDateTime(dateString) {
-    if (!dateString) return '-';
-    return new Date(dateString).toLocaleString('en-IN');
+    const d = parseXeDate(dateString);
+    if (!d) return '-';
+    const p = n => String(n).padStart(2, '0');
+    return `${formatDate(dateString)} ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
 function truncateText(text, maxLength) {

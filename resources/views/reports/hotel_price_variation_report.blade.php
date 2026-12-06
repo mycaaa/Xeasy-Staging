@@ -648,7 +648,8 @@
 
             // Initialize tables
             initSummaryTable();
-            initDetailsTable();
+            // 6 Dec: the Detailed View tab is switched off; calling its missing init stopped the rest of this script
+            if (typeof initDetailsTable === 'function') initDetailsTable();
 
             // Auto-refresh when tab changes
             $('a[data-bs-toggle="tab"]').on('shown.bs.tab', function (e) {

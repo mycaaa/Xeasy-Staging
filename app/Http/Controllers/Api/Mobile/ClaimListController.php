@@ -371,7 +371,10 @@ class ClaimListController extends BaseMobileController
         $expenseConn = $this->getExpenseConnection((int) $ComId);
 
         try {
-            $sql = "SELECT ec.ExpId, ec.ClaimId, ct.ClaimName, ec.CrDate, ec.BillDate, ec.ClaimYearId, ec.CrBy, ec.TotKm, ec.FilledTAmt as FilledAmt, ec.Remark, ec.DateEntryRemark, ec.odomtr_opening, ec.opening_filepath, ec.odomtr_closing, ec.closing_filepath, ec.offline_opening_filepath, ec.offline_clossing_filepath, ec.Img_1, ec.Img_2, ec.Img_3, ec.Img_4 as pdf_1, ec.Img_5 as pdf_2, ec.Img1_offline, ec.Img2_offline, ec.Img3_offline, ec.Pdf1_offline, ec.Pdf2_offline, ec.offline_exp_id, er.Remark AS remark, er.`by` AS sent_by, ec.Backdate_Odometer_Status, ec.App_Odometer, ec.ClaimMonth, er.CrDateTime AS remark_date FROM y{$YearId}_expenseclaims ec LEFT JOIN y{$YearId}_expenseremark er ON ec.ExpId = er.ExpId LEFT JOIN claimtype ct ON ct.ClaimId = ec.ClaimId WHERE ec.CrBy = '{$empid}' AND ec.ClaimStatus != 'Deactivate' AND ((ec.ClaimStatus IN ('Submitted','Draft') AND ec.AttachTo = 0) OR (ec.ClaimStatus IN ('Submitted','Draft') AND (ec.Backdate_Odometer_Status != 'A' OR (ec.ClaimId = 7 and ec.v_verify = 'N')))) ORDER BY ec.ExpId DESC";
+            // 6 Dec 2026: an older year table may have no back-date / app-odometer columns (the draft list failed for it)
+            $bd = $this->hasClaimCol($expenseConn, (int) $YearId, 'Backdate_Odometer_Status');
+            $ao = $this->hasClaimCol($expenseConn, (int) $YearId, 'App_Odometer');
+            $sql = "SELECT ec.ExpId, ec.ClaimId, ct.ClaimName, ec.CrDate, ec.BillDate, ec.ClaimYearId, ec.CrBy, ec.TotKm, ec.FilledTAmt as FilledAmt, ec.Remark, ec.DateEntryRemark, ec.odomtr_opening, ec.opening_filepath, ec.odomtr_closing, ec.closing_filepath, ec.offline_opening_filepath, ec.offline_clossing_filepath, ec.Img_1, ec.Img_2, ec.Img_3, ec.Img_4 as pdf_1, ec.Img_5 as pdf_2, ec.Img1_offline, ec.Img2_offline, ec.Img3_offline, ec.Pdf1_offline, ec.Pdf2_offline, ec.offline_exp_id, er.Remark AS remark, er.`by` AS sent_by, ".($bd ? 'ec.Backdate_Odometer_Status' : "'' AS Backdate_Odometer_Status").", ".($ao ? 'ec.App_Odometer' : 'NULL AS App_Odometer').", ec.ClaimMonth, er.CrDateTime AS remark_date FROM y{$YearId}_expenseclaims ec LEFT JOIN y{$YearId}_expenseremark er ON ec.ExpId = er.ExpId LEFT JOIN claimtype ct ON ct.ClaimId = ec.ClaimId WHERE ec.CrBy = '{$empid}' AND ec.ClaimStatus != 'Deactivate' AND ((ec.ClaimStatus IN ('Submitted','Draft') AND ec.AttachTo = 0) OR (ec.ClaimStatus IN ('Submitted','Draft') AND (".($bd ? "ec.Backdate_Odometer_Status != 'A' OR " : '')."(ec.ClaimId = 7 and ec.v_verify = 'N')))) ORDER BY ec.ExpId DESC";
             if (! \App\Support\SafeTable::exists($expenseConn, "y{$YearId}_expenseremark")) {   // HR-TABLE-01: older years have no remark table
                 $sql = str_replace("LEFT JOIN y{$YearId}_expenseremark er ON", "LEFT JOIN (SELECT NULL AS ExpId, NULL AS Remark, NULL AS `by`, NULL AS CrDateTime) er ON 1=0 AND", $sql);
             }
@@ -501,7 +504,7 @@ class ClaimListController extends BaseMobileController
         $expenseConn = $this->getExpenseConnection((int) $ComId);
 
         try {
-            $sql = "SELECT e.ExpId, e.ClaimYearId, e.BillDate, e.FilledTAmt, e.ClaimStatus, e.CrBy, e.Remark, e.DateEntryRemark, e.FilledOkay, e.ClaimAtStep, ct.ClaimName, ct.cgId, e.ClaimMonth, e.opening_filepath, e.closing_filepath, Img_1, Img_2, Img_3, Img_4 as pdf_1, Img_5 as pdf_2, e.TotKm, e.v_verify, e.ClaimId, e.VerifyBy, e.VerifyDate FROM y{$YearId}_expenseclaims e LEFT JOIN claimtype ct ON e.ClaimId = ct.ClaimId WHERE e.ClaimMonth = '{$Month}' AND e.ClaimYearId = '{$YearId}' AND e.CrBy = {$empid} AND e.ClaimStatus NOT IN ('Deactivate', 'Draft', 'Submitted') AND e.FilledBy > 0 AND (e.Backdate_Odometer_Status IS NULL OR e.Backdate_Odometer_Status = '' OR (e.Backdate_Odometer_Status = 'A' AND e.v_verify = 'Y')) ORDER BY BillDate ASC";
+            $sql = "SELECT e.ExpId, e.ClaimYearId, e.BillDate, e.FilledTAmt, e.ClaimStatus, e.CrBy, e.Remark, e.DateEntryRemark, e.FilledOkay, e.ClaimAtStep, ct.ClaimName, ct.cgId, e.ClaimMonth, e.opening_filepath, e.closing_filepath, Img_1, Img_2, Img_3, Img_4 as pdf_1, Img_5 as pdf_2, e.TotKm, e.v_verify, e.ClaimId, e.VerifyBy, e.VerifyDate FROM y{$YearId}_expenseclaims e LEFT JOIN claimtype ct ON e.ClaimId = ct.ClaimId WHERE e.ClaimMonth = '{$Month}' AND e.ClaimYearId = '{$YearId}' AND e.CrBy = {$empid} AND e.ClaimStatus NOT IN ('Deactivate', 'Draft', 'Submitted') AND e.FilledBy > 0 ".($this->hasClaimCol($expenseConn, (int) $YearId, 'Backdate_Odometer_Status') ? "AND (e.Backdate_Odometer_Status IS NULL OR e.Backdate_Odometer_Status = '' OR (e.Backdate_Odometer_Status = 'A' AND e.v_verify = 'Y'))" : '')." ORDER BY BillDate ASC";
             $dayRows = DB::connection($expenseConn)->select($sql);
 
             if (empty($dayRows)) {
@@ -593,5 +596,17 @@ class ClaimListController extends BaseMobileController
             Log::error('ClaimListController@handleCloselistDay: ' . $e->getMessage());
             return response()->json(['Code' => '100', 'msg' => 'Data Not Available!']);
         }
+    }
+
+    /** 6 Dec 2026: does this year's claim table have the column (older year tables lack the newer ones)? */
+    private function hasClaimCol(string $conn, int $yearId, string $col): bool
+    {
+        return (bool) \App\Support\Memo::remember("hasCol|{$conn}|y{$yearId}_expenseclaims|{$col}", function () use ($conn, $yearId, $col) {
+            try {
+                return \Illuminate\Support\Facades\Schema::connection($conn)->hasColumn("y{$yearId}_expenseclaims", $col);
+            } catch (\Throwable $e) {
+                return true;
+            }
+        }, 300);
     }
 }
