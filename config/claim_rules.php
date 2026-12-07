@@ -240,4 +240,6 @@ return [
     // activity heads are uploaded from the Activity section only
     'app_bill_excluded_claims' => [7, 18, 19, 20],   // 2/4 wheeler (odometer), boarding pass, DA@HQ, DA outstation - not bills
     'app_bill_claim_groups' => array_values(array_filter(array_map('intval', explode(',', (string) env('APP_BILL_CLAIM_GROUPS', '1'))))),
+    // 7 Dec 2026 (point 72): companies whose app users get no Activity option (VVNR)
+    'app_activity_hidden_companies' => [11],
 ];

@@ -240,6 +240,11 @@ class ExtractionController extends BaseMobileController
         if ($yearId <= 0 || $comId <= 0) {
             return response()->json(['success' => 200, 'data' => 'no']);
         }
+        // 7 Dec 2026 (point 72): no Activity option for VVNR users in the app. VVNR's database has no app_settings,
+        // so the check below failed and answered "yes"
+        if (in_array($comId, array_map('intval', (array) config('claim_rules.app_activity_hidden_companies', [11])), true)) {
+            return response()->json(['success' => 200, 'data' => 'no']);
+        }
 
         $expenseConn = $this->getExpenseConnection($comId);
 

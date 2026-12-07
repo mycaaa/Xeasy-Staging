@@ -35,6 +35,9 @@ class PunchQueueMover
     public function run(?int $queueId = null, int $limit = 500): array
     {
         $db = DB::connection($this->conn);
+        if (! \App\Support\Memo::hasTable($this->conn, 'tbl_extraction_queue')) {   // 7 Dec 2026: VVNR before DB update 0043
+            return ['moved' => 0, 'failed' => 0, 'stuck' => 0, 'messages' => ['no tbl_extraction_queue on '.$this->conn]];
+        }
         $max = (int) config('claim_rules.punch_queue.max_retries', 3);
         $q = $db->table('tbl_extraction_queue')
             ->when($queueId, fn ($x) => $x->where('id', $queueId))

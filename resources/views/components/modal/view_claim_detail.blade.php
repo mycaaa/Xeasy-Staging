@@ -167,7 +167,7 @@
                         {{-- DASH-CONFIRM-01 (14 Nov 2026): on the Dashboard the employee confirms or denies the punched figures of
                              their own bill here (shown only for their own bills waiting for confirmation) --}}
                         <button type="button" class="btn btn-sm btn-success d-none" id="dashConfirmBtn" data-url="{{ route('claimant.claim.verify') }}">
-                            <i class="ri-check-line me-1"></i>OK &amp; Verify
+                            <i class="ri-check-line me-1"></i>OK &amp; Confirm
                         </button>
                         <button type="button" class="btn btn-sm btn-danger d-none" id="dashDenyBtn" data-url="{{ route('claimant.claim.deny') }}">
                             <i class="ri-close-circle-line me-1"></i>Deny
@@ -305,7 +305,7 @@
         $(document).on('click', '#dashConfirmBtn', function () {
             var exp = $(this).data('exp'), url = $(this).data('url');
             if (!exp) { return; }
-            Swal.fire({ title: 'Confirm this bill?', text: 'The punched figures are correct.', icon: 'question', showCancelButton: true, confirmButtonText: 'OK & Verify' })
+            Swal.fire({ title: 'Confirm this bill?', text: 'The punched figures are correct.', icon: 'question', showCancelButton: true, confirmButtonText: 'OK & Confirm' })
                 .then(function (r) { if (r.isConfirmed) { dashPost(url, { exp_id: exp }, function () { Swal.fire({ icon: 'success', title: 'Confirmed', timer: 1200, showConfirmButton: false }); dashRefresh(); }); } });
         });
         $(document).on('click', '#dashDenyBtn', function () {

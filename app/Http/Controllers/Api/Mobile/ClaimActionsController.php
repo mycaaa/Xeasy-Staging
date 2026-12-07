@@ -929,7 +929,11 @@ class ClaimActionsController extends BaseMobileController
             }
 
             // Handle extraction queue (temp_punch_id processing)
-            if ($tempPunchId > 0 && $claimId > 0 && $id > 0) {
+            // 7 Dec 2026 (point 70): a company database without the queue table (VVNR before DB update 0043) must not
+            // stop the bill from being saved - the bill is then filled in by hand as before
+            if ($tempPunchId > 0 && $claimId > 0 && $id > 0 && ! \App\Support\Memo::hasTable($conn, 'tbl_extraction_queue')) {
+                \Illuminate\Support\Facades\Log::warning("Upload bill: no tbl_extraction_queue on {$conn}, ExpId {$id} not queued for auto-fill");
+            } elseif ($tempPunchId > 0 && $claimId > 0 && $id > 0) {
                 $createdAt = date('Y-m-d H:i:s');
                 DB::connection($conn)->statement(
                     "DELETE FROM tbl_extraction_queue WHERE expid = ? AND temp_punch_id = ?",

@@ -1338,6 +1338,37 @@
     {{-- Claim Detail Modal (same as eHome) --}}
     <x-modal.view_claim_detail />
 
+    {{-- 7 Dec 2026 (point 69): the employee agrees (or not) with the odometer readings the verifier checked, as on
+         the claimant view; before this the dashboard listed them under "Pending - check & confirm" with no way to confirm --}}
+    <div class="modal fade" id="dashRunModal" tabindex="-1" aria-labelledby="dashRunTitle" aria-hidden="true">
+        <div class="modal-dialog modal-lg modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header py-2">
+                    <h5 class="modal-title fs-15" id="dashRunTitle"><i class="ri-roadster-line me-1"></i>Running KM - <span id="dashRunMonth"></span></h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body p-3">
+                    <div class="mb-2 fs-12">Total this month: <b id="dashRunTotal">0 KM</b></div>
+                    <div class="table-responsive mb-3">
+                        <table class="table table-sm table-bordered mb-0 fs-12">
+                            <thead class="table-light"><tr><th>Date</th><th>Opening</th><th>Closing</th><th>KM</th><th>Amount</th><th>Status</th></tr></thead>
+                            <tbody id="dashRunBody"></tbody>
+                        </table>
+                    </div>
+                    <div id="dashRunConfirm" class="p-3 rounded-3" style="display:none;background:#f0f9ff;border:1px solid #bae6fd;">
+                        <div class="fs-12 fw-semibold mb-1" style="color:#0369a1;"><span id="dashRunPending">0</span> reading(s) checked by the verification team are waiting for you</div>
+                        <label for="dashRunRemark" class="form-label fs-11 mb-1">Remark <span class="text-muted">(needed if you do not agree)</span></label>
+                        <textarea id="dashRunRemark" class="form-control form-control-sm" rows="2" maxlength="250"></textarea>
+                        <div class="d-flex gap-2 mt-2 justify-content-end">
+                            <button type="button" class="btn btn-sm btn-outline-danger" id="dashRunNo"><i class="ri-close-line me-1"></i>Not Agree</button>
+                            <button type="button" class="btn btn-sm btn-success" id="dashRunYes"><i class="ri-check-line me-1"></i>Agree &amp; Confirm</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
     {{-- Draft Detail Modal for Dashboard --}}
     <div class="modal fade" id="dashDraftModal" tabindex="-1">
         <div class="modal-dialog modal-dialog-centered modal-lg">
@@ -2142,7 +2173,7 @@ $(document).ready(function() {
                         ${renderMonthStepper(monthData)}
                     </div>` : ''}
                     <div class="month-claims-scroll">
-                        ${renderClaimCards(monthData.DayWiseDetails, monthStatus)}
+                        ${renderClaimCards(monthData.DayWiseDetails, monthStatus, month)}
                     </div>
                 </div>
             </div>`;
@@ -2187,7 +2218,7 @@ $(document).ready(function() {
                miniStep('Finance', 'ri-bank-line', financeDone, financeAmt, financeDate, true);
     }
 
-    function renderClaimCards(claims, monthStatus) {
+    function renderClaimCards(claims, monthStatus, month) {
         if (!claims || claims.length === 0) {
             return '<div class="text-center text-muted py-3 fs-12">No claims in this month</div>';
         }
@@ -2205,17 +2236,28 @@ $(document).ready(function() {
             return cs === 'Filled' ? 'pending' : 'submitted'; };
         const byGroup = {};
         claims.forEach(c => { (byGroup[grpOf(c)] = byGroup[grpOf(c)] || []).push(c); });
+        // 7 Dec 2026 (point 69): the pending group says how to confirm; odometer readings are agreed for the whole
+        // month in the Running KM window (they have no OK & Confirm of their own), so that window opens from here
+        const pendingHelp = k => {
+            if (k !== 'pending') return '';
+            const odo = byGroup[k].filter(c => String(c.ClaimId) === '7').length, bills = byGroup[k].length - odo;
+            return `<div class="fs-11 text-muted mx-2 mt-1 d-flex flex-wrap align-items-center gap-2">
+                ${bills ? '<span><i class="ri-information-line me-1"></i>Open a bill with <b>Check &amp; Confirm</b>, then press <b>OK &amp; Confirm</b> (or <b>Deny</b> with a remark).</span>' : ''}
+                ${odo && month ? `<button type="button" class="btn btn-sm btn-warning py-0 px-2 dash-run-btn" data-month="${month}"><i class="ri-roadster-line me-1"></i>Check &amp; agree running km (${odo})</button>` : ''}
+            </div>`;
+        };
         return order.filter(g => byGroup[g[0]]).map(([k, title, fg, bg]) => `
             <div class="mb-2">
                 <div class="d-flex align-items-center gap-2 px-2 py-1 rounded-2 mx-2" style="background:${bg};border-left:3px solid ${fg};">
                     <strong style="color:${fg};font-size:.78rem;">${title}</strong>
                     <span class="badge rounded-pill" style="background:${fg};">${byGroup[k].length}</span>
                 </div>
-                ${renderClaimCardRow(byGroup[k])}
+                ${pendingHelp(k)}
+                ${renderClaimCardRow(byGroup[k], k === 'pending')}
             </div>`).join('');
     }
 
-    function renderClaimCardRow(claims) {
+    function renderClaimCardRow(claims, pendingGroup) {
         let html = '<div class="claim-cards-row">';
         claims.forEach(function(claim) {
             const isOdometer = claim.ClaimId == '7';
@@ -2243,8 +2285,9 @@ $(document).ready(function() {
                        data-status="${claim.ClaimStatus || ''}"
                        data-filled-okay="${claim.FilledOkay ?? ''}"
                        data-empid="{{ session('employee_id') }}">
-                        <i class="ri-eye-line fs-12 text-primary"></i>
-                        <span class="text-primary fs-10 ms-1">View Details</span>
+                        ${pendingGroup && !isOdometer
+                            ? '<i class="ri-checkbox-circle-line fs-12 text-warning"></i><span class="fs-10 ms-1 fw-semibold" style="color:#b45309;">Check &amp; Confirm</span>'
+                            : '<i class="ri-eye-line fs-12 text-primary"></i><span class="text-primary fs-10 ms-1">View Details</span>'}
                     </a>
                 </div>
             </div>`;
@@ -3120,6 +3163,64 @@ $(document).on('click', '.mc-submit-btn', function (e) {
     Swal.fire({ icon: 'question', title: 'Submit ' + monthName + '?', text: 'The claims of ' + monthName + ' go for verification. After submitting you cannot add or change claims of this month.', showCancelButton: true, confirmButtonText: 'Submit' })
         .then(function (r) { if (r.isConfirmed) { send(false); } });
 });
+
+// 7 Dec 2026 (point 69): Running KM agree / not agree from the dashboard (same routes as the claimant view)
+(function () {
+    var MN = ['', 'January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+    var ctx = { ei: '{{ (int) session('employee_id') }}', YearId: '{{ (int) session('year_id') }}', CompanyId: '{{ (int) session('company_id') }}' };
+    var esc = function (v) { return $('<div>').text(v == null ? '' : String(v)).html(); };
+    var dmy = function (d) { if (!d || String(d).indexOf('0000') === 0) return ''; var p = String(d).substr(0, 10).split('-'); return p.length === 3 ? p[2] + '-' + p[1] + '-' + p[0] : esc(d); };
+    function load(month) {
+        $('#dashRunBody').html('<tr><td colspan="6" class="text-center text-muted py-3">Loading...</td></tr>');
+        $('#dashRunConfirm').hide();
+        $.get('{{ route('claimant.running.km') }}', $.extend({ month: month }, ctx)).done(function (res) {
+            var items = (res && res.data && res.data.items) || [], pending = 0, rows = '';
+            $('#dashRunTotal').text(((res && res.data && res.data.monthly_total_km) || 0) + ' KM');
+            items.forEach(function (it) {
+                var agreed = it.c_verify === 'Y', denied = String(it.FilledOkay) === '2';
+                if (!agreed && !denied) pending++;
+                var st = agreed ? '<span class="badge bg-success-subtle text-success">Agreed</span>' : (denied ? '<span class="badge bg-danger-subtle text-danger">Not agreed</span>' : '<span class="badge bg-warning-subtle text-warning">Waiting for you</span>');
+                var amt = it.VerifyTAmt && it.VerifyTAmt !== '0' ? it.VerifyTAmt : it.Amount;
+                rows += '<tr><td>' + dmy(it.BillDate) + '</td><td>' + esc(it.odomtr_opening) + '</td><td>' + esc(it.odomtr_closing) + '</td><td><b>' + (parseFloat(it.TotKm || 0)) + '</b></td><td>' + (amt ? '&#8377;' + Number(amt).toLocaleString('en-IN') : '') + '</td><td>' + st + '</td></tr>';
+            });
+            $('#dashRunBody').html(rows || '<tr><td colspan="6" class="text-center text-muted">No readings checked by the verification team yet.</td></tr>');
+            $('#dashRunPending').text(pending);
+            $('#dashRunConfirm').toggle(pending > 0);
+        }).fail(function () { $('#dashRunBody').html('<tr><td colspan="6" class="text-center text-danger">Could not load the readings. Please try again.</td></tr>'); });
+    }
+    $(document).on('click', '.dash-run-btn', function (e) {
+        e.preventDefault(); e.stopPropagation();
+        var m = String($(this).data('month'));
+        $('#dashRunModal').data('month', m);
+        $('#dashRunMonth').text(MN[parseInt(m, 10)] || '');
+        $('#dashRunRemark').val('');
+        bootstrap.Modal.getOrCreateInstance(document.getElementById('dashRunModal')).show();
+        load(m);
+    });
+    function decide(agree) {
+        var m = $('#dashRunModal').data('month'), remark = $.trim($('#dashRunRemark').val());
+        if (!agree && !remark) { Swal.fire('Remark needed', 'Please write why you do not agree.', 'warning'); return; }
+        Swal.fire({ title: agree ? 'Agree with these readings?' : 'Send back to the verification team?', icon: 'question', showCancelButton: true,
+            confirmButtonText: agree ? 'Agree' : 'Not Agree', confirmButtonColor: agree ? '#10b981' : '#dc2626' }).then(function (r) {
+            if (!r.isConfirmed) return;
+            var $b = $('#dashRunYes, #dashRunNo').prop('disabled', true);
+            $.post(agree ? '{{ route('claimant.running.km.agree') }}' : '{{ route('claimant.running.km.notagree') }}',
+                $.extend({ _token: $('meta[name="csrf-token"]').attr('content'), month: m, remark: remark }, ctx))
+                .done(function (res) {
+                    if (res && res.status === 'success') {
+                        Swal.fire({ icon: 'success', title: res.message, timer: 1800, showConfirmButton: false });
+                        load(m);
+                        $('#refreshMyClaims').trigger('click');
+                        if (window.loadMyEhome) window.loadMyEhome();
+                    } else { Swal.fire('Not saved', (res && res.message) || 'Please try again.', 'error'); }
+                })
+                .fail(function (x) { var j = x.responseJSON || {}; Swal.fire('Not saved', j.message || (j.errors && Object.values(j.errors)[0][0]) || 'Please try again.', 'error'); })
+                .always(function () { $b.prop('disabled', false); });
+        });
+    }
+    $(document).on('click', '#dashRunYes', function () { decide(true); });
+    $(document).on('click', '#dashRunNo', function () { decide(false); });
+})();
 
 // EHOME-MAIN-01: load the eHome view of the logged-in employee into the dashboard (same page as the admin's E-Home)
 window.loadMyEhome = function () {

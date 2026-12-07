@@ -454,8 +454,17 @@ $companyId = session('company_id');
         function showMessage(message, type, modalId) {
             let messageDiv;
             messageDiv = $(`${modalId}`);
+            // 7 Dec 2026 (point 68): given a whole pop-up window, write into that window's own message box - the
+            // window itself was turned red and its form replaced by the text, so it could only be left by refreshing
+            if (messageDiv.hasClass("modal")) {
+                messageDiv = messageDiv.find('.alert[id$="Message"]').first();
+            }
+            // a check that stops the save is also shown as a pop-up; OK goes back to the form, entries kept
+            if (type === "danger" && window.Swal) {
+                Swal.fire({ icon: "error", title: "Please check", text: message, confirmButtonText: "OK" });
+            }
             if (messageDiv.length) {
-                messageDiv.removeClass("alert-danger alert-success")
+                messageDiv.removeClass("alert-danger alert-success alert-warning alert-info")
                     .addClass("alert-" + type)
                     .text(message)
                     .show();
@@ -701,7 +710,7 @@ $companyId = session('company_id');
                     }
                 },
                 error: function() {
-                    showMessage("Failed to load odometer data", "danger", "#odometerModal");
+                    showMessage("Failed to load odometer data", "danger", "#odometerMessage");
                 }
             });
         }
@@ -786,11 +795,11 @@ $companyId = session('company_id');
                         const totalKM = closing - opening;
                         $("#totalKM").val(totalKM >= 0 ? totalKM : "");
                     } else {
-                        showMessage("The meter reading could not be read from the photo. Type the reading yourself and submit.", "warning", "#odometerModal");
+                        showMessage("The meter reading could not be read from the photo. Type the reading yourself and submit.", "warning", "#odometerMessage");
                     }
                 },
                 error: function() {
-                    showMessage("Automatic meter reading is not available right now. Type the reading yourself and submit.", "warning", "#odometerModal");
+                    showMessage("Automatic meter reading is not available right now. Type the reading yourself and submit.", "warning", "#odometerMessage");
                 },
                 complete: function() {
                     toggleLoading("#submitOdometerBtn", false);
@@ -811,29 +820,29 @@ $companyId = session('company_id');
             } else if (hasStartPhoto && hasEndPhoto) {
                 imageType = "opening_closing";
             } else {
-                showMessage("Please upload at least one photo (Start or End).", "danger", "#odometerModal");
+                showMessage("Please upload at least one photo (Start or End).", "danger", "#odometerMessage");
                 return;
             }
 
             formData.append("imageType", imageType);
 
             if (!$('input[name="vehicleType"]:checked').val()) {
-                showMessage("Please select a Vehicle Type.", "danger", "#odometerModal");
+                showMessage("Please select a Vehicle Type.", "danger", "#odometerMessage");
                 return;
             }
 
             if (!$("#billDate").val()) {
-                showMessage("Please select a Bill Date.", "danger", "#odometerModal");
+                showMessage("Please select a Bill Date.", "danger", "#odometerMessage");
                 return;
             }
 
             if (!$("#remark").val().trim()) {
-                showMessage("Please enter a Remark.", "danger", "#odometerModal");
+                showMessage("Please enter a Remark.", "danger", "#odometerMessage");
                 return;
             }
 
             if (!$("#openingReading").val()) {
-                showMessage("Please enter the Opening Reading.", "danger", "#odometerModal");
+                showMessage("Please enter the Opening Reading.", "danger", "#odometerMessage");
                 return;
             }
 
@@ -841,7 +850,7 @@ $companyId = session('company_id');
             const closing = parseFloat($("#closingReading").val());
 
             if (closing && closing <= opening) {
-                showMessage("Closing Reading must be greater than Opening Reading.", "danger", "#odometerModal");
+                showMessage("Closing Reading must be greater than Opening Reading.", "danger", "#odometerMessage");
                 return;
             }
 
@@ -863,17 +872,20 @@ $companyId = session('company_id');
                 },
                 success: function(response) {
                     if (response.success) {
-                        showMessage("Odometer submitted successfully!", "success", "#odometerModal");
+                        showMessage("Odometer submitted successfully!", "success", "#odometerMessage");
                         setTimeout(function() {
                             $("#odometerModal").modal('hide');
                             table.ajax.reload();
                         }, 2000);
                     } else {
-                        showMessage(response.message || "Something went wrong.", "danger", "#odometerModal");
+                        showMessage(response.message || "Something went wrong.", "danger", "#odometerMessage");
                     }
                 },
-                error: function() {
-                    showMessage("Oops! Something went wrong while submitting. Please try again.", "danger", "#odometerModal");
+                error: function(xhr) {
+                    // 7 Dec 2026 (point 68): the server's own reason (e.g. a reading check), when it gives one
+                    const j = xhr && xhr.responseJSON;
+                    const why = j && (j.message || (j.errors && Object.values(j.errors).flat()[0]));
+                    showMessage(why || "Oops! Something went wrong while submitting. Please try again.", "danger", "#odometerMessage");
                 },
                 complete: function() {
                     toggleLoading("#submitOdometerBtn", false);
@@ -938,7 +950,7 @@ $companyId = session('company_id');
                     }
                 },
                 error: function() {
-                    showMessage("Failed to load DA claim data", "danger", "#daClaimModal");
+                    showMessage("Failed to load DA claim data", "danger", "#daMessage");
                 }
             });
         }

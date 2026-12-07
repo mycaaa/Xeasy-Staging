@@ -77,6 +77,7 @@ class MeasureRequestTime
                 'method' => $request->method(),
                 'path' => '/'.ltrim($request->path(), '/'),
                 'route' => $request->route()?->getName(),
+                'value' => mb_substr((string) $request->input('value', ''), 0, 40) ?: null,   // 7 Dec 2026: the app's action (common.php?value=...)
                 'user' => auth()->id(),
                 'company' => session('company_id'),
                 'slowest' => array_slice($slowest, 0, 5),

@@ -263,10 +263,7 @@ class ClaimListController extends BaseMobileController
                 return response()->json(['Code' => '100', 'msg' => 'Data Not Available!']);
             }
 
-            $Close_list = [];
-            foreach ($closeRows as $row) {
-                $Close_list[] = (array) $row;
-            }
+            $Close_list = $this->appRows($closeRows);   // 7 Dec 2026 (point 74): as text, like the first list
 
             $Closed_months = [];
             foreach ($closeRows as $row) {
@@ -317,25 +314,15 @@ class ClaimListController extends BaseMobileController
             $sql = "SELECT * FROM y{$YearId}_monthexpensefinal WHERE EmployeeID='{$empid}' and YearId={$YearId} and Status='Closed' and Total_Claim>0 and Fin_PayBy = 0 and (Fin_PayDate IS NULL OR Fin_PayDate = '0000-00-00') and Month='{$Month}' group by Month ORDER BY MOD(Month + 8, 12) DESC";
             $closeRows = DB::connection($expenseConn)->select($sql);
 
+            // 7 Dec 2026 (point 74): the dropdown keeps every closed month (the app replaces its month list with
+            // this one), and the rows are sent as text like the first list - the app could not read raw values
+            // (amounts as numbers, empty dates), so the screen went blank and the month left the dropdown
+            $Closed_months = $this->closedMonthList($expenseConn, (int) $YearId, $empid);
             if (empty($closeRows)) {
-                return response()->json(['Code' => '100', 'msg' => 'Data Not Available!']);
+                return response()->json(['Code' => '100', 'msg' => 'Data Not Available!', 'Closed_months' => $Closed_months]);
             }
 
-            $Close_list = [];
-            foreach ($closeRows as $row) {
-                $Close_list[] = (array) $row;
-            }
-
-            $Closed_months = [];
-            foreach ($closeRows as $row) {
-                $rowArr = (array) $row;
-                $monthNum = $rowArr['Month'] ?? '';
-                $monthName = date('F', mktime(0, 0, 0, (int) $monthNum, 1));
-                $Closed_months[] = [
-                    'Month_Name' => $monthName,
-                    'Month_Number' => $monthNum,
-                ];
-            }
+            $Close_list = $this->appRows($closeRows);
 
             return response()->json([
                 'Code' => '300',
@@ -596,6 +583,34 @@ class ClaimListController extends BaseMobileController
             Log::error('ClaimListController@handleCloselistDay: ' . $e->getMessage());
             return response()->json(['Code' => '100', 'msg' => 'Data Not Available!']);
         }
+    }
+
+    /** 7 Dec 2026 (point 74): month rows as the app reads them - every value text, empty dates as 1970-01-01. */
+    private function appRows(array $rows): array
+    {
+        $out = [];
+        foreach ($rows as $row) {
+            $rowArr = (array) $row;
+            foreach ($rowArr as $key => $value) {
+                if (is_null($value)) {
+                    $rowArr[$key] = stripos((string) $key, 'date') !== false ? '1970-01-01' : '';
+                } else {
+                    $strVal = (string) $value;
+                    $rowArr[$key] = $strVal === '0000-00-00' ? '1970-01-01' : ($strVal === '0000-00-00 00:00:00' ? '1970-01-01 00:00:00' : $strVal);
+                }
+            }
+            $out[] = $rowArr;
+        }
+
+        return $out;
+    }
+
+    /** 7 Dec 2026 (point 74): the closed, not yet paid months - the same months the first Close list shows. */
+    private function closedMonthList(string $conn, int $yearId, int $empid): array
+    {
+        $rows = DB::connection($conn)->select("SELECT Month FROM y{$yearId}_monthexpensefinal WHERE EmployeeID=? and YearId=? and Status='Closed' and Total_Claim>0 and Fin_PayBy = 0 and (Fin_PayDate IS NULL OR Fin_PayDate = '0000-00-00') group by Month ORDER BY MOD(Month + 8, 12) DESC", [$empid, $yearId]);
+
+        return array_map(fn ($r) => ['Month_Name' => date('F', mktime(0, 0, 0, (int) $r->Month, 1)), 'Month_Number' => (string) $r->Month], $rows);
     }
 
     /** 6 Dec 2026: does this year's claim table have the column (older year tables lack the newer ones)? */

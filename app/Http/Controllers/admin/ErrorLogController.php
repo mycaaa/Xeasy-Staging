@@ -39,6 +39,50 @@ class ErrorLogController extends Controller
         return view('admin.error-log', ['rows' => array_slice($rows, 0, 200), 'q' => $q]);
     }
 
+    /**
+     * 7 Dec 2026 (point 73): the slowest screens and app requests from storage/logs/slow-requests.log (MeasureRequestTime),
+     * grouped like php artisan perf:slow-pages - to find what makes the app slow in real use. SQL text only, no values.
+     */
+    public function slow(Request $request)
+    {
+        abort_if(app()->environment('production') && ! filter_var(env('ERROR_LOG_VIEWER', false), FILTER_VALIDATE_BOOLEAN), 404);
+        $days = max(1, min(30, (int) $request->input('days', 2)));
+        $only = (string) $request->input('only', '');   // '' | app | web
+        $since = now()->subDays($days)->toDateTimeString();
+        $by = [];
+        $file = storage_path('logs/slow-requests.log');
+        foreach (is_file($file) ? $this->tail($file, 8 * 1024 * 1024) : [] as $line) {
+            $r = json_decode($line, true);
+            if (! $r || ($r['at'] ?? '') < $since) {
+                continue;
+            }
+            $isApp = str_starts_with(ltrim((string) ($r['path'] ?? ''), '/'), 'api/');
+            if (($only === 'app' && ! $isApp) || ($only === 'web' && $isApp)) {
+                continue;
+            }
+            $key = ($r['method'] ?? '').' '.(($r['route'] ?? '') ?: preg_replace('#/\d+(?=/|$)#', '/{id}', (string) ($r['path'] ?? '')))
+                .(! empty($r['value']) ? ' value='.$r['value'] : '');
+            $b = $by[$key] ??= ['key' => $key, 'app' => $isApp, 'n' => 0, 'sum' => 0, 'max' => 0, 'db' => 0, 'q' => 0, 'last' => '', 'sql' => '', 'sqlms' => 0];
+            $b['n']++;
+            $b['sum'] += (int) ($r['ms'] ?? 0);
+            $b['max'] = max($b['max'], (int) ($r['ms'] ?? 0));
+            $b['db'] += (int) ($r['db_ms'] ?? 0);
+            $b['q'] = max($b['q'], (int) ($r['queries'] ?? 0));
+            $b['last'] = max($b['last'], (string) ($r['at'] ?? ''));
+            foreach ($r['slowest'] ?? [] as $sq) {
+                if (is_array($sq) && ($sq[0] ?? 0) > $b['sqlms']) {
+                    $b['sqlms'] = (int) $sq[0];
+                    $b['sql'] = ($sq[1] ?? '').': '.mb_substr((string) ($sq[2] ?? ''), 0, 220);
+                }
+            }
+            $by[$key] = $b;
+        }
+        usort($by, fn ($a, $b) => $b['sum'] <=> $a['sum']);
+
+        return view('admin.slow-requests', ['rows' => array_slice($by, 0, 60), 'days' => $days, 'only' => $only,
+            'slowMs' => (int) config('app.perf_slow_ms', 1500)]);
+    }
+
     private function logFiles(): array
     {
         $dir = storage_path('logs');
