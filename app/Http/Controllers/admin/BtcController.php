@@ -268,6 +268,7 @@ class BtcController extends Controller
             'pax_count' => 'nullable|integer|min:1|max:500',          // BTC-REQ-20
             'travellers' => 'nullable|array|max:100', 'travellers.*' => 'integer',
             'guests' => 'nullable|string|max:500',
+            'self_included' => 'nullable|in:0,1',                     // 8 Dec 2026 (point 81)
             'request_remarks' => 'nullable|string|max:1000',          // BTC-REQ-25
         ], ['*.max' => 'The amount cannot be more than ₹99,99,999.99.', '*.decimal' => 'Use at most two decimals.']);
         if (! empty($v['quotation_amount']) && (float) ($v['advance_amount'] ?? 0) > (float) $v['quotation_amount']) {
@@ -396,6 +397,33 @@ class BtcController extends Controller
         if (! $emp) {
             return response()->json(['success' => false, 'message' => 'Employee not found.'], 422);
         }
+        // 8 Dec 2026 (testing point 81): the requester says whether he / she is one of the persons; every declared PAX
+        // must then be named - Number of PAX = employees named + guests named (+ the requester when included).
+        // The requester is listed among the employees when included and left out when not. Checked on submission;
+        // a draft may still be incomplete.
+        if (! $bus && \Illuminate\Support\Facades\Schema::hasColumn('btc_cases', 'pax_count')) {
+            $tr = array_values(array_unique(array_map('intval', (array) ($v['travellers'] ?? []))));
+            $tr = array_values(array_filter($tr, fn ($id) => $id > 0 && $id !== (int) $empId));
+            $self = (string) ($v['self_included'] ?? '');
+            if ($self === '1') {
+                array_unshift($tr, (int) $empId);
+            }
+            $v['travellers'] = $tr;
+            if (! empty($v['submit'])) {
+                if ($self === '') {
+                    return response()->json(['success' => false, 'message' => 'Are you one of the persons? Choose Yes (included) or No (not included).'], 422);
+                }
+                $guestN = count(array_filter(array_map('trim', explode(',', (string) ($v['guests'] ?? '')))));
+                $named = count($tr) + $guestN;
+                $declared = (int) ($v['pax_count'] ?? 0);
+                if ($declared > 0 && $declared !== $named) {
+                    $empN = count($tr) - ($self === '1' ? 1 : 0);
+                    return response()->json(['success' => false, 'message' => "Number of PAX is {$declared}, but {$named} "
+                        .($named === 1 ? 'person is' : 'persons are')." accounted for ({$empN} employee(s), {$guestN} guest(s), you: "
+                        .($self === '1' ? 'included' : 'not included').'). Name every person, or correct the Number of PAX.'], 422);
+                }
+            }
+        }
         $v['vendor_code'] = null;
         if (! empty($v['vendor_id'])) {
             $vendor = \App\Services\Btc\CoreVendors::find($v['vendor_id']);
@@ -502,6 +530,8 @@ class BtcController extends Controller
             'default_ledger' => config("btc.focus.expense_ledgers.{$c->category}"),
             'focus_pax' => \App\Services\Btc\BtcFocusExport::pax($c),   // BTC-FOCUS-02
             'advance' => $c->advanceFigures(), 'pending_with' => $c->pendingWith(), 'stages' => $c->stageSummary(),
+            // 8 Dec 2026 (point 82): travellers with their department from the employee master, as in the manager's review
+            'persons' => (function () use ($c) { try { return $this->reviewData($c)['persons']; } catch (\Throwable $e) { return []; } })(),
             // BTC-MYREQ-01 (testing point 32): the requester's own view shows one word for the stage and the department
             'short_status' => $c->shortStatus(), 'pending_dept' => $c->pendingDept((int) $c->employee_id === (int) ($user->employee_id ?? 0) || (int) $c->created_by === (int) $user->id),
             // BTC-REVIEW-01 (1 Dec 2026, testing point 60): the approval Review window - persons named on the request (the
@@ -533,7 +563,7 @@ class BtcController extends Controller
         }
         // department (and a missing code / name) from HR
         $ids = array_values(array_filter(array_column($persons, 'id')));
-        $codes = array_values(array_filter(array_map(fn ($p) => $p['type'] === 'employee' && ! $p['id'] ? $p['code'] : null, $persons)));
+        $codes = array_values(array_filter(array_map(fn ($p) => $p['type'] === 'employee' && $p['code'] !== '' ? $p['code'] : null, $persons)));   // 8 Dec 2026 (point 82): by code too
         $hr = [];
         if ($ids || $codes) {
             try {
@@ -547,12 +577,22 @@ class BtcController extends Controller
             }
         }
         foreach ($persons as &$p) {
+            // the employee id first; the employee code when the id finds no one
+            $match = null;
             foreach ($hr as $h) {
-                if (($p['id'] && (int) $h->EmployeeID === $p['id']) || (! $p['id'] && $p['code'] !== '' && (string) $h->EmpCode === $p['code'])) {
-                    $p['code'] = $p['code'] ?: (string) $h->EmpCode;
-                    $p['name'] = $p['name'] ?: (string) $h->n;
-                    $p['dept'] = (string) $h->department_name;
+                if ($p['type'] === 'employee' && $p['id'] && (int) $h->EmployeeID === $p['id']) {
+                    $match = $h;
                 }
+            }
+            foreach ($match ? [] : $hr as $h) {
+                if ($p['type'] === 'employee' && $p['code'] !== '' && (string) $h->EmpCode === $p['code']) {
+                    $match = $h;
+                }
+            }
+            if ($match) {
+                $p['code'] = $p['code'] ?: (string) $match->EmpCode;
+                $p['name'] = $p['name'] ?: (string) $match->n;
+                $p['dept'] = (string) $match->department_name;
             }
             $p['dept'] = $p['dept'] ?? ($p['type'] === 'guest' ? 'Guest' : '');
         }

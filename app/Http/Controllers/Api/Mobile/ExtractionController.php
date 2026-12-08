@@ -761,6 +761,7 @@ class ExtractionController extends BaseMobileController
                         ->update($filteredUpdate);
                 }
 
+                \App\Services\Claims\ActivityFiles::syncToClaim($expenseConn, (int) $yearId, (int) $expId);   // 8 Dec 2026 (point 78)
                 $this->assertStoredParticipantFiles($request, $files, $existingParticipantFiles, $expenseConn);
                 $db->commit();
                 $files->keep();
@@ -861,6 +862,7 @@ class ExtractionController extends BaseMobileController
                     ]);
                 }
 
+                \App\Services\Claims\ActivityFiles::syncToClaim($expenseConn, (int) $yearId, (int) $newExpId);   // 8 Dec 2026 (point 78)
                 $this->assertStoredParticipantFiles($request, $files, 0, $expenseConn);
                 $db->commit();
                 $files->keep();

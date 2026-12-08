@@ -446,8 +446,27 @@ $employeeId = session('employee_id');
 $yearId = session('year_id');
 $companyId = session('company_id');
 @endphp
+    {{-- 8 Dec 2026 (point 80): webcam window for the Camera button on a computer --}}
+    <div class="modal fade" id="webcamModal" tabindex="-1" aria-labelledby="webcamTitle" aria-hidden="true" style="z-index:1070;">
+        <div class="modal-dialog modal-dialog-centered modal-lg">
+            <div class="modal-content">
+                <div class="modal-header py-2">
+                    <h5 class="modal-title fs-15" id="webcamTitle"><i class="ri-camera-line me-1"></i>Take a photo</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body text-center">
+                    <video id="webcamVideo" playsinline muted style="width:100%;max-height:60vh;background:#000;border-radius:6px;"></video>
+                    <div id="webcamError" class="alert alert-warning mt-2 mb-0" style="display:none;"></div>
+                </div>
+                <div class="modal-footer py-2">
+                    <button type="button" class="btn btn-light btn-sm" data-bs-dismiss="modal">Cancel</button>
+                    <button type="button" class="btn btn-primary btn-sm" id="webcamTake" disabled><i class="ri-camera-fill me-1"></i>Take photo</button>
+                </div>
+            </div>
+        </div>
+    </div>
 @endsection
-@push('scripts')f
+@push('scripts')
 <script>
     $(document).ready(function() {
 
@@ -728,8 +747,16 @@ $companyId = session('company_id');
             $("#remarkCount").text(charCount);
         });
 
+        // 8 Dec 2026 (point 80): a computer's browser ignores the camera hint on a file input and opens the file
+        // window, so on a computer the Camera button opens the webcam in a small window instead. A phone or tablet
+        // keeps using its own camera app through the hint.
         window.triggerFileInput = function(inputId, useCamera) {
             const input = document.getElementById(inputId);
+            const touch = window.matchMedia && window.matchMedia("(pointer: coarse)").matches;
+            if (useCamera && !touch && navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+                openWebcam(input);
+                return;
+            }
             if (useCamera) {
                 input.setAttribute("capture", "environment");
             } else {
@@ -737,6 +764,43 @@ $companyId = session('company_id');
             }
             input.click();
         }
+
+        let camStream = null, camTarget = null;
+        function stopWebcam() {
+            if (camStream) { camStream.getTracks().forEach(t => t.stop()); camStream = null; }
+        }
+        function openWebcam(input) {
+            camTarget = input;
+            const modalEl = document.getElementById("webcamModal");
+            const video = document.getElementById("webcamVideo");
+            $("#webcamError").hide(); $("#webcamTake").prop("disabled", true);
+            navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment", width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false })
+                .then(function(stream) {
+                    camStream = stream; video.srcObject = stream; video.play();
+                    $("#webcamTake").prop("disabled", false);
+                })
+                .catch(function(err) {
+                    $("#webcamError").text(err && err.name === "NotAllowedError"
+                        ? "Camera permission was refused. Allow the camera for this site in the browser's address bar, or use Gallery."
+                        : "No camera could be opened on this computer. Please use Gallery.").show();
+                });
+            bootstrap.Modal.getOrCreateInstance(modalEl).show();
+        }
+        $(document).on("click", "#webcamTake", function() {
+            const video = document.getElementById("webcamVideo");
+            if (!video.videoWidth || !camTarget) return;
+            const canvas = document.createElement("canvas");
+            canvas.width = video.videoWidth; canvas.height = video.videoHeight;
+            canvas.getContext("2d").drawImage(video, 0, 0);
+            canvas.toBlob(function(blob) {
+                const file = new File([blob], "camera_" + Date.now() + ".jpg", { type: "image/jpeg" });
+                const dt = new DataTransfer(); dt.items.add(file);
+                camTarget.files = dt.files;
+                bootstrap.Modal.getOrCreateInstance(document.getElementById("webcamModal")).hide();
+                $(camTarget).trigger("change");
+            }, "image/jpeg", 0.9);
+        });
+        $(document).on("hidden.bs.modal", "#webcamModal", stopWebcam);
 
         $("#startPhoto").on("change", function() {
             previewPhoto(this, "startPhotoPreview", "startPhotoPlaceholder");

@@ -135,6 +135,13 @@
                     <div class="col-md-2 btc-nobus"><label class="btc-label" for="btcPax">No. of pax</label><select class="form-select form-select-sm" name="pax_count" id="btcPax">@for ($i = 1; $i <= 100; $i++)<option value="{{ $i }}">{{ $i }}</option>@endfor</select></div>
                     <div class="col-md-6 btc-nobus"><label class="btc-label">Employees (code or name)</label><select class="form-select form-select-sm" name="travellers[]" id="btcTravellers" multiple></select></div>
                     <div class="col-md-4 btc-nobus"><label class="btc-label" for="btcGuests">Guests (names, comma-separated)</label><input class="form-control form-control-sm" name="guests" id="btcGuests" maxlength="500" placeholder="e.g. Dealer Ram Kumar, Farmer Suresh"></div>
+                    {{-- 8 Dec 2026 (point 81): are you one of the persons? every declared PAX must be named --}}
+                    <div class="col-12 btc-nobus"><div class="d-flex flex-wrap align-items-center gap-3 small">
+                        <span class="btc-label mb-0">Are you one of the persons? <span class="text-danger">*</span></span>
+                        <div class="form-check form-check-inline mb-0"><input class="form-check-input" type="radio" name="self_included" id="btcSelfY" value="1"><label class="form-check-label" for="btcSelfY">Yes - I am included</label></div>
+                        <div class="form-check form-check-inline mb-0"><input class="form-check-input" type="radio" name="self_included" id="btcSelfN" value="0"><label class="form-check-label" for="btcSelfN">No - I am not included</label></div>
+                        <span id="btcPaxTally" class="ms-auto"></span>
+                    </div></div>
                     <div class="col-md-3 btc-nota"><label class="btc-label">Estimated amount (₹)</label><input type="number" step="0.01" min="0" max="9999999.99" class="form-control form-control-sm" name="estimated_amount"></div>
                     <div class="col-md-6 btc-nota"><label class="btc-label">Vendor</label>
                         <select class="form-select form-select-sm" name="vendor_id" id="btcVendor"><option value="">— new / not listed —</option></select>
@@ -410,8 +417,24 @@ $(function () {
     $('#btcAddFile').on('click', () => $('#btcFiles').append(fileRow('supporting')));
     // BTC-REQ-20: employees by code or name
     $('#btcTravellers').select2({dropdownParent: $('#btcNewModal'), width: '100%', placeholder: 'Type employee code or name', ajax: {url: '{{ route('btc.approvers') }}', delay: 250, data: p => ({q: p.term}), processResults: d => ({results: d})}, minimumInputLength: 2});
+    // 8 Dec 2026 (point 81): persons accounted for = employees named + guests named + you (when included)
+    const MY_EMP_ID = '{{ (int) (auth()->user()->employee_id ?? 0) }}';
+    function paxTally() {
+        const emps = ($('#btcTravellers').val() || []).filter(id => String(id) !== MY_EMP_ID).length;
+        const guests = ($('#btcGuests').val() || '').split(',').filter(x => x.trim()).length;
+        const self = $('input[name=self_included]:checked').val();
+        const named = emps + guests + (self === '1' ? 1 : 0), declared = Number($('#btcPax').val() || 0);
+        return {emps, guests, self, named, declared};
+    }
+    function showPaxTally() {
+        const t = paxTally(), ok = t.named === t.declared;
+        $('#btcPaxTally').html(`Persons accounted for: <b>${t.named}</b> of ${t.declared} (${t.emps} employee(s), ${t.guests} guest(s)${t.self === '1' ? ', you' : ''}) `
+            + (t.self === undefined ? '' : (ok ? '<span class="text-success"><i class="ri-checkbox-circle-line"></i> matches</span>' : '<span class="text-danger"><i class="ri-error-warning-line"></i> does not match the Number of PAX</span>')));
+    }
+    $(document).on('change', '#btcPax, input[name=self_included]', showPaxTally);
+    $('#btcTravellers, #btcGuests').on('change input', showPaxTally);
     $('#btcTravellers, #btcGuests').on('change', function () {
-        const n = ($('#btcTravellers').val() || []).length + $('#btcGuests').val().split(',').filter(x => x.trim()).length;
+        const n = paxTally().named;
         if (n > Number($('#btcPax').val() || 0)) $('#btcPax').val(n);
     });
     // BTC-AMT-01: amounts up to 99,99,999.99 with two decimals; advance not above the quotation
@@ -457,6 +480,7 @@ $(function () {
         const $r = $('.btc-route-radio'); $r.prop('checked', false); $r.first().prop('checked', true);
         $('#btcRoute').val($r.first().val() || $('#btcRoute').attr('value'));
         $('#btcNewForm [data-submit]').prop('disabled', false);
+        $('input[name=self_included]').prop('checked', false); $('#btcPaxTally').empty();   // point 81
         shape();
     }
     $('#btcNewModal').on('show.bs.modal', freshForm);
@@ -476,6 +500,14 @@ $(function () {
             if ($('.btc-classw:visible').length && !$('#btcClass').val()) { Swal.fire('Required', 'Choose the travel class.', 'warning'); return; }
             if ($('.btc-veh:visible').length && (!$('#btcPickup').val() || !$('#btcVehType').val())) { Swal.fire('Required', 'Give the pickup time and the vehicle type (Sedan / SUV).', 'warning'); return; }
             $('#btcPax').val(String(fr === 'self' ? 1 : Number($('#btcBusPax').val())));
+        }
+        if ($('.btc-nobus:visible').length && Number($(this).data('submit'))) {   // 8 Dec 2026 (point 81)
+            const t = paxTally();
+            if (t.self === undefined) { Swal.fire('Required', 'Are you one of the persons? Choose Yes (included) or No (not included).', 'warning'); return; }
+            if (t.named !== t.declared) {
+                Swal.fire('Number of PAX does not match', `Number of PAX is ${t.declared}, but ${t.named} accounted for: ${t.emps} employee(s), ${t.guests} guest(s), you: ${t.self === '1' ? 'included' : 'not included'}. Name every person, or correct the Number of PAX.`, 'warning');
+                return;
+            }
         }
         if ($('.btc-trip:visible').length) {   // BTC-TRIP-01
             const miss = [['#btcFrom', 'Travel from'], ['#btcTo', 'Travel to'], ['#btcGo', 'Travel date (onward)']].concat($('.btc-return:visible').length ? [['#btcRet', 'Return travel date']] : []).filter(([s]) => !String($(s).val() || '').trim()).map(([, l]) => l);
