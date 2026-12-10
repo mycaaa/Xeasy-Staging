@@ -730,10 +730,19 @@ class TeamController extends BaseMobileController
         $names = $this->empNames($rows->pluck('EmployeeID')->all());
         $list = $rows->map(function ($r) use ($names, $conn, $yearId) {
             $a = (array) $r;
-            $a['EmpName'] = $names[$r->EmployeeID] ?? 'Unknown';
+            $ename = $names[$r->EmployeeID] ?? 'Unknown';
+            // APPR-FILTER-03 (10 Dec 2026): the app reads EmpName as {Ename: ...} like the unfiltered list;
+            // a plain string made the filtered lists fail to parse, so nothing showed after a selection
+            $a['EmpName'] = ['Ename' => $ename];
             $a['DayWiseDetails'] = $this->memberMonthClaims($conn, $yearId, (int) $r->EmployeeID, (int) $r->Month, 5);
+            $a = $this->appSafe($a, $ename);   // APP-VVNR-03
+            foreach ($a as $k => $v) {
+                if ($v === null) {
+                    $a[$k] = '';   // same as Team_Approved_Claimlist: no nulls for the app's String fields
+                }
+            }
 
-            return $this->appSafe($a, (string) $a['EmpName']);   // APP-VVNR-03
+            return $a;
         })->all();
 
         return $this->success(['success' => true, 'Approved_list' => $list, 'approved_claims' => $list, 'error' => ''], 'Data Available!');
