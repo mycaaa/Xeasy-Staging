@@ -751,6 +751,7 @@ $(function(){
         $('#approvedPagination').hide();
         $.getJSON(R.approvedList, {member: mem || '', month: mo || ''}).done(res => {
             allApprovedList = res.Approved_list || [];
+            if(!mem && !mo) addLeftMembers(allApprovedList); // APPR-FILTER-02
             approvedCurrentPage = 1;
             renderApprovedCards();
         }).fail(() => {
@@ -895,7 +896,10 @@ $(function(){
             if(el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
         }
     });
-    function loadMembers(){if(!R.teamMembers)return;$.getJSON(R.teamMembers).done(res=>{(res.Team_list||[]).forEach(m=>{$('#filterMember').append(`<option value="${e(m.EmployeeID||'')}">${e((m.EmpCode||'')+' - '+(m.FullName||m.Ename||''))}</option>`);});});}
+    // APPR-FILTER-02: people who have left still have approved months; list them in the member filter too
+    let leftMemberRows = [];
+    function addLeftMembers(list){if(list)leftMemberRows=list;if(!leftMemberRows.length||$('#filterMember').data('loaded')!==1)return;const have=new Set($('#filterMember option').map(function(){return String(this.value);}).get());const add={};leftMemberRows.forEach(r=>{const id=String(r.EmployeeID||'');if(id&&!have.has(id)&&!add[id])add[id]=(r.EmpCode?r.EmpCode+' - ':'')+eName(r)+' (left)';});Object.entries(add).sort((a,b)=>a[1].localeCompare(b[1])).forEach(([id,t])=>$('#filterMember').append($('<option>').val(id).text(t)));}
+    function loadMembers(){if(!R.teamMembers)return;$.getJSON(R.teamMembers).done(res=>{(res.Team_list||[]).forEach(m=>{$('#filterMember').append(`<option value="${e(m.EmployeeID||'')}">${e((m.EmpCode||'')+' - '+(m.FullName||m.Ename||''))}</option>`);});}).always(()=>{$('#filterMember').data('loaded',1);addLeftMembers();});}
 
     // ═══ TEAM EXP ═══
     // TEAM-EXP-FILTER-01: employee filter in Team All Expenses (same team list as the page filter)

@@ -702,7 +702,10 @@ class TeamController extends BaseMobileController
             return $this->error('Parameter Missing!');
         }
 
-        $team = $this->reportingTeamIds($empId, $comId);
+        // APPR-FILTER-02 (10 Dec 2026): same team as the unfiltered Approved list (Team_Approved_Claimlist),
+        // which also lists months of people who have since left; the active-only team hid those months
+        // as soon as a month or member was picked.
+        $team = array_values(array_unique(array_merge($this->reportingTeamIds($empId, $comId), $this->appraiseeIds($empId))));
         if (empty($team)) {
             return response()->json(['Code' => '100', 'success' => false, 'msg' => 'No employees found for the provided AppraiserId.', 'error' => 'No employees found for the provided AppraiserId.']);
         }
