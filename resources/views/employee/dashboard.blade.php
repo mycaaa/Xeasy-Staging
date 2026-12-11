@@ -253,6 +253,45 @@
                     </div>
                     @include('claim-score._card', ['csCompact' => true])
                     </div>
+                    {{-- BTC-SHARE-01 (11 Dec 2026, testing point 83): Bill-To-Company expenses booked against me - only requests
+                         whose vendor is paid in full; my share and the total, no workflow details. Hidden when there are none. --}}
+                    <div class="card mb-3 d-none" id="btcShareCard">
+                        <div class="card-header py-2 d-flex align-items-center">
+                            <h6 class="mb-0 flex-grow-1"><i class="ri-hotel-bed-line me-1"></i>BTC Expense Summary
+                                <small class="text-muted fw-normal ms-1">Bill-To-Company expenses booked in your name (vendor paid)</small></h6>
+                            <span class="fs-12">My total: <b id="btcShareTotal">-</b></span>
+                        </div>
+                        <div class="card-body p-0">
+                            <div class="table-responsive" style="max-height:260px;overflow:auto">
+                                <table class="table table-sm table-hover align-middle mb-0 fs-12">
+                                    <thead class="table-light" style="position:sticky;top:0"><tr>
+                                        <th>Date</th><th>Raised by</th><th>Nature of expense</th>
+                                        <th class="text-end">My share</th><th class="text-end">Total (incl. me)</th>
+                                    </tr></thead>
+                                    <tbody id="btcShareBody"></tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                    <script>
+                    (function () {
+                        var inr = function (n) { return '₹' + Number(n || 0).toLocaleString('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2}); };
+                        var esc = function (t) { return String(t == null ? '' : t).replace(/[&<>"]/g, function (c) { return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); };
+                        var dmy = function (d) { if (!d) return ''; var p = String(d).substring(0, 10).split('-'); return p.length === 3 ? p[2] + '-' + p[1] + '-' + p[0] : d; };
+                        fetch(@json(route('dashboard.btc-share')), {headers: {'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest'}, credentials: 'same-origin'})
+                            .then(function (r) { return r.ok ? r.json() : null; })
+                            .then(function (j) {
+                                if (!j || !j.rows || !j.rows.length) return;
+                                document.getElementById('btcShareBody').innerHTML = j.rows.map(function (r) {
+                                    return '<tr><td class="text-nowrap">' + esc(dmy(r.date)) + '</td><td>' + esc(r.raised_by) + (r.mine_raised ? ' <span class="badge bg-light text-muted">you</span>' : '')
+                                        + '</td><td>' + esc(r.nature) + ' <span class="text-muted">(' + esc(r.case_no) + ', ' + r.people + ' people)</span></td>'
+                                        + '<td class="text-end fw-semibold">' + inr(r.my_share) + '</td><td class="text-end">' + inr(r.team_total) + '</td></tr>';
+                                }).join('');
+                                document.getElementById('btcShareTotal').textContent = inr(j.my_total);
+                                document.getElementById('btcShareCard').classList.remove('d-none');
+                            }).catch(function () {});
+                    })();
+                    </script>
                     {{-- Summary Cards Row (4 cards like Image 1) --}}
                     @php
                         $monthNames = ['', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];

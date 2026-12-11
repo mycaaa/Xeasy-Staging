@@ -1027,6 +1027,13 @@ class ClaimantController extends Controller
 
         // MONTH-LOCK-02 (testing point 33): the submitted months, so the form says at once that their bills are refused
         $locked = \App\Services\Claims\MonthLock::closedMonths((string) session('expense_connection', \App\Helpers\DatabaseSwitcher::getExpenseConnection()), (int) $yearId, (int) $employeeId);
+        // MONTH-LOCK-03 (point 85): months whose last submission date has passed are closed for uploads too
+        $lockConn = (string) session('expense_connection', \App\Helpers\DatabaseSwitcher::getExpenseConnection());
+        foreach (range(1, 12) as $m) {
+            if (! in_array($m, $locked, true) && \App\Services\Claims\MonthLock::pastCutoff($lockConn, (int) $yearId, (int) $employeeId, $m)) {
+                $locked[] = $m;
+            }
+        }
 
         return response()->json(['success' => true, 'claimTypes' => $claimTypes, 'fyearId' => $yearId, 'financialYear' => $financialYears[$yearId] ?? null,
             'lockedMonths' => $locked, 'lockedNames' => array_map(fn ($m) => \App\Services\Claims\MonthLock::name($m), $locked)]);

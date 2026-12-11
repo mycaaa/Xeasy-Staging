@@ -88,6 +88,7 @@ class ApiAuthenticate
                     $q->where('xeasy_tokenid', $clean)->orWhere('xeasy_tokenid_ios', $clean);
                 })
                 ->exists();
+            $ok = $ok || \App\Support\AppToken::valid((int) $empId, $clean); // APP-TOKEN-01
             if ($ok) {
                 // ODO-APP-01: routes that take the acting employee in the URL check it against this
                 $request->attributes->set('api_auth_empid', (int) $empId);

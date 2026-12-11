@@ -36,14 +36,14 @@ class Gstin
             return ['status' => 'missing', 'message' => null, 'state' => null, 'gstin' => ''];
         }
         if (! preg_match('/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/', $g)) {
-            return ['status' => 'invalid_format', 'message' => "GSTIN {$g} is not in the 15-character GSTIN format (e.g. 22AAAAA0000A1Z5).", 'state' => null, 'gstin' => $g];
+            return ['status' => 'invalid_format', 'message' => "GSTIN {$g} is not in the 15-character GSTIN format (2-digit state code, 10-character PAN, entity number, Z, check character - e.g. 27AAPFU0939F1ZV).", 'state' => null, 'gstin' => $g];
         }
         $state = self::STATES[substr($g, 0, 2)] ?? null;
         if ($state === null) {
             return ['status' => 'invalid_state', 'message' => "GSTIN {$g} starts with an unknown state code ".substr($g, 0, 2).'.', 'state' => null, 'gstin' => $g];
         }
         if (self::checkDigit(substr($g, 0, 14)) !== $g[14]) {
-            return ['status' => 'invalid_checksum', 'message' => "GSTIN {$g} fails the check digit - please re-check it on the bill.", 'state' => $state, 'gstin' => $g];
+            return ['status' => 'invalid_checksum', 'message' => "GSTIN {$g} does not match its check character (the last one). Saved as printed - please re-check it against the bill.", 'state' => $state, 'gstin' => $g];
         }
 
         return ['status' => 'valid', 'message' => null, 'state' => $state, 'gstin' => $g];

@@ -737,6 +737,20 @@ class DashboardController extends Controller
      * API endpoint: Get month-wise claims for the claimant section (mobile-app style)
      * Returns open months with day-wise claim details grouped by month
      */
+    /** BTC-SHARE-01 (testing point 83): settled BTC requests the signed-in employee took part in, with their share. */
+    public function btcShare()
+    {
+        $emp = (int) (session('employee_id') ?: (auth()->user()->employee_id ?? 0));
+        try {
+            $rows = \App\Services\Btc\BtcMyShare::forEmployee($emp);
+        } catch (\Throwable $e) {
+            report($e);
+            $rows = [];
+        }
+
+        return response()->json(['rows' => $rows, 'my_total' => round(array_sum(array_column($rows, 'my_share')), 2)]);
+    }
+
     public function getMyClaimsMonthWise()
     {
         $employeeId = session('employee_id');

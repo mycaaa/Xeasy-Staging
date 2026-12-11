@@ -242,4 +242,6 @@ return [
     'app_bill_claim_groups' => array_values(array_filter(array_map('intval', explode(',', (string) env('APP_BILL_CLAIM_GROUPS', '1'))))),
     // 7 Dec 2026 (point 72): companies whose app users get no Activity option (VVNR)
     'app_activity_hidden_companies' => [11],
+    // 11 Dec 2026 (point 92): departments of such a company that still get the Activity option (VVNR: 17 Trialing & PD)
+    'app_activity_departments' => [11 => [17]],
 ];

@@ -96,6 +96,11 @@ abstract class BaseMobileController extends Controller
             })
             ->first();
 
+        // APP-TOKEN-01: also accept a token this employee recently logged in to the Xeasy app with
+        if (! $employee && \App\Support\AppToken::valid($empId, (string) $token)) {
+            $employee = DB::connection($hrimsConn)->table('hrm_employee')->where('EmployeeID', $empId)->first();
+        }
+
         return $employee;
     }
 

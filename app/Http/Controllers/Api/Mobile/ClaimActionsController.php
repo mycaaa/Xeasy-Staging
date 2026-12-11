@@ -954,13 +954,19 @@ class ClaimActionsController extends BaseMobileController
                     // Table might not exist for all claim types
                 }
 
-                // Trigger autopunch in background (non-blocking)
+                // PUNCH-MOVE-01 (11 Dec 2026, testing point 86): fill the punch form from what the bill reader read now.
+                // This was a "fire and forget" that fired nothing - on xeasy nothing else moved the queue, so every bill
+                // reached Data Punching with the read details missing. The scheduler (punch:run-queue) retries failures.
                 try {
-                    $lastQueueResult = DB::connection($conn)->select("SELECT LAST_INSERT_ID() as id");
-                    $lastQueueId = $lastQueueResult[0]->id ?? 0;
-                    // Fire and forget - the autopunch will process asynchronously
-                } catch (\Exception $e) {
-                    // Non-critical
+                    $lastQueueId = (int) DB::connection($conn)->getPdo()->lastInsertId();
+                    if ($lastQueueId > 0) {
+                        $mv = (new \App\Services\Claims\PunchQueueMover($conn, (int) $yearId))->run($lastQueueId);
+                        if (! empty($mv['failed'])) {
+                            \Illuminate\Support\Facades\Log::warning('PUNCH-MOVE-01: '.implode('; ', $mv['messages']));
+                        }
+                    }
+                } catch (\Throwable $e) {
+                    \Illuminate\Support\Facades\Log::warning('PUNCH-MOVE-01: '.$e->getMessage());
                 }
             }
 

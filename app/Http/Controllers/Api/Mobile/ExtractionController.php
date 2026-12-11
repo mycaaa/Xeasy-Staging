@@ -243,6 +243,17 @@ class ExtractionController extends BaseMobileController
         // 7 Dec 2026 (point 72): no Activity option for VVNR users in the app. VVNR's database has no app_settings,
         // so the check below failed and answered "yes"
         if (in_array($comId, array_map('intval', (array) config('claim_rules.app_activity_hidden_companies', [11])), true)) {
+            // 11 Dec 2026 (point 92): except VVNR's Trialing & PD department, whose employees claim the trial activities
+            // (RST, OFD, Disease Trial, Y Trial, CT - the activity names mapped to their department)
+            $allowed = array_map('intval', (array) (config('claim_rules.app_activity_departments', [])[$comId] ?? []));
+            $empId = (int) $request->input('empid');
+            if ($allowed && $empId > 0) {
+                $dept = (int) DB::connection($this->getHrimsConnection())->table('hrm_employee_general')->where('EmployeeID', $empId)->value('DepartmentId');
+                if (in_array($dept, $allowed, true)) {
+                    return response()->json(['success' => 200, 'data' => 'yes']);
+                }
+            }
+
             return response()->json(['success' => 200, 'data' => 'no']);
         }
 
@@ -295,6 +306,9 @@ class ExtractionController extends BaseMobileController
             $claims = DB::connection($expenseConn)->table('claimtype')->where('ClaimStatus', 'A')
                 ->when($groups, fn ($q) => $q->whereIn('cgId', $groups))
                 ->whereNotIn('ClaimId', (array) config('claim_rules.app_bill_excluded_claims', [7, 18, 19, 20]))   // as the old list: odometer, boarding pass, DA
+                // APP-PHONEFAX-01 (11 Dec 2026, testing point 95): Phone Fax bills are no longer taken (the web form has left
+                // it out since Apr 2025; VVNR's app list still offered it)
+                ->whereRaw("REPLACE(LOWER(ClaimName), ' ', '') NOT IN ('phonefax', 'phone/fax', 'phone&fax')")
                 ->orderBy('ClaimId')->get(['ClaimId', 'ClaimName', 'ClaimStatus'])->all();
 
             $data = array_map(function ($row) {
@@ -339,9 +353,10 @@ class ExtractionController extends BaseMobileController
             // Get activity names for this department with claim info
             $activities = DB::connection($expenseConn)->select(
                 "SELECT an.id, an.activity_name as ClaimId, ct.ClaimName
-                 FROM adv_activity_names an 
-                 LEFT JOIN claimtype ct ON ct.ClaimId = an.activity_name 
+                 FROM adv_activity_names an
+                 JOIN claimtype ct ON ct.ClaimId = an.activity_name
                  WHERE FIND_IN_SET(?, an.dept_id)
+                   AND an.status = 1 AND ct.ClaimStatus = 'A'   -- APP-ACT-01 (point 94): no deactivated activity names
                  ORDER BY ct.ClaimName",
                 [$depId]
             );
@@ -396,8 +411,8 @@ class ExtractionController extends BaseMobileController
                 "SELECT an.id, ct.ClaimId, ct.ClaimName 
                  FROM adv_activity_names an 
                  LEFT JOIN claimtype ct ON ct.ClaimId = an.activity_name 
-                 WHERE FIND_IN_SET(?, an.dept_id) 
-                 AND ct.ClaimStatus = 'A'
+                 WHERE FIND_IN_SET(?, an.dept_id)
+                 AND an.status = 1 AND ct.ClaimStatus = 'A'
                  ORDER BY ct.ClaimName",
                 [$depId]
             );
@@ -787,16 +802,24 @@ class ExtractionController extends BaseMobileController
                     'CrBy' => $empId,
                     'CrDate' => now(),
                     'ClaimYearId' => $yearId,
-                    // ACT-PUNCH-01 (26 Nov 2026, testing point 26): an activity bill goes to Data Punching like every bill
-                    // (it was saved as punched and employee-verified, and so skipped punching and verification)
-                    'ClaimStatus' => 'Submitted',
-                    'ClaimAtStep' => 0,
+                    // ACT-PUNCH-02 (11 Dec 2026, testing point 87): as in the original process, an activity bill does NOT go
+                    // to Data Punching - the employee's own entry is the punched data and it moves on to Verification with
+                    // the month (ACT-PUNCH-01 of 26 Nov had sent it to Data Punching, where nobody punches activities).
+                    // A bill of a submitted month is still refused (MONTH-LOCK, above).
+                    'ClaimStatus' => 'Filled',
+                    'ClaimAtStep' => 2,
                     'BillDate' => $billDate,
                     'ClaimMonth' => $claimMonth,
                     'Other_Remark' => $remark,
                     'ClaimId' => $claimId,
                     'activity_type' => $activityType,
                     'FilledTAmt' => $amount,
+                    'VerifyTAmt' => $amount,
+                    'ApprTAmt' => $amount,
+                    'FinancedTAmt' => $amount,
+                    'FilledBy' => $empId,
+                    'FilledDate' => now(),
+                    'FilledOkay' => 1,
                     'traill_no' => $trailNo,
                 ], 'ExpId');
 

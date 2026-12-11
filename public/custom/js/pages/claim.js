@@ -192,16 +192,16 @@ $(document).ready(function () {
                 <img src="${file.url}" id="mainImage" alt="${file.name}">
             </div>
             <div class="viewer-controls">
-                <button class="control-btn" id="zoomOut" title="Zoom Out"><i class="ri-zoom-out-line"></i></button>
+                <button type="button" class="control-btn" id="zoomOut" title="Zoom Out"><i class="ri-zoom-out-line"></i></button>
                 <div class="zoom-display" id="zoomDisplay">100%</div>
-                <button class="control-btn" id="zoomIn" title="Zoom In"><i class="ri-zoom-in-line"></i></button>
-                <button class="control-btn" id="zoomReset" title="Reset"><i class="ri-refresh-line"></i></button>
+                <button type="button" class="control-btn" id="zoomIn" title="Zoom In"><i class="ri-zoom-in-line"></i></button>
+                <button type="button" class="control-btn" id="zoomReset" title="Reset"><i class="ri-refresh-line"></i></button>
                 <div class="control-divider"></div>
-                <button class="control-btn" id="rotateLeft" title="Rotate Left"><i class="ri-anticlockwise-line"></i></button>
-                <button class="control-btn" id="rotateRight" title="Rotate Right"><i class="ri-clockwise-line"></i></button>
+                <button type="button" class="control-btn" id="rotateLeft" title="Rotate Left"><i class="ri-anticlockwise-line"></i></button>
+                <button type="button" class="control-btn" id="rotateRight" title="Rotate Right"><i class="ri-clockwise-line"></i></button>
                 <div class="control-divider"></div>
-                <button class="control-btn" id="downloadImage" title="Download"><i class="ri-download-line"></i></button>
-                <button class="control-btn" id="openImage" title="Open in New Tab"><i class="ri-external-link-line"></i></button>
+                <button type="button" class="control-btn" id="downloadImage" title="Download"><i class="ri-download-line"></i></button>
+                <button type="button" class="control-btn" id="openImage" title="Open in New Tab"><i class="ri-external-link-line"></i></button>
             </div>
         `);
 
@@ -220,19 +220,35 @@ $(document).ready(function () {
     }
 
     function loadPDF(file, container) {
+        // VIEWER-ZOOM-01 (11 Dec 2026, testing point 98): a PDF bill gets the same zoom / rotate buttons as a photo
+        // (its bar had only download and open, so zooming a PDF bill from the bar did nothing)
         container.html(`
-            <div style="width:100%;height:100%;">
-                <iframe src="${file.url}" class="pdf-viewer"></iframe>
+            <div style="width:100%;height:100%;overflow:hidden;" id="imageContainer" class="image-container">
+                <div id="mainImage" style="width:100%;height:100%;">
+                    <iframe src="${file.url}" class="pdf-viewer" style="width:100%;height:100%;border:0;"></iframe>
+                </div>
             </div>
             <div class="viewer-controls">
-                <button class="control-btn" id="downloadPDF"><i class="ri-download-line"></i></button>
-                <button class="control-btn" id="openPDF"><i class="ri-external-link-line"></i></button>
+                <button type="button" class="control-btn" id="zoomOut" title="Zoom Out"><i class="ri-zoom-out-line"></i></button>
+                <div class="zoom-display" id="zoomDisplay">100%</div>
+                <button type="button" class="control-btn" id="zoomIn" title="Zoom In"><i class="ri-zoom-in-line"></i></button>
+                <button type="button" class="control-btn" id="zoomReset" title="Reset"><i class="ri-refresh-line"></i></button>
+                <div class="control-divider"></div>
+                <button type="button" class="control-btn" id="rotateLeft" title="Rotate Left"><i class="ri-anticlockwise-line"></i></button>
+                <button type="button" class="control-btn" id="rotateRight" title="Rotate Right"><i class="ri-clockwise-line"></i></button>
+                <div class="control-divider"></div>
+                <button type="button" class="control-btn" id="downloadPDF" title="Download"><i class="ri-download-line"></i></button>
+                <button type="button" class="control-btn" id="openPDF" title="Open in New Tab"><i class="ri-external-link-line"></i></button>
             </div>
         `);
+        updateImageTransform();
     }
 
     function updateImageTransform() {
-        const $img = $("#mainImage");
+        // VIEWER-ZOOM-01: the image of the viewer that is open (not a hidden copy elsewhere on the page)
+        let $img = $("#claimDetailModal #mainImage");
+        if (!$img.length) $img = $("#mainImage:visible").first();
+        if (!$img.length) $img = $("#mainImage");
         $img.css({
             transform: `translate(${translateX}px, ${translateY}px) scale(${currentZoom}) rotate(${currentRotation}deg)`,
             transformOrigin: "center center",
@@ -308,29 +324,34 @@ $(document).ready(function () {
         });
     }
 
-    $(document).on("click", "#zoomIn", function () {
+    $(document).on("click", "#zoomIn", function (e) {
+        e.preventDefault(); e.stopPropagation();
         currentZoom = Math.min(currentZoom * 1.25, 10);
         updateImageTransform();
     });
 
-    $(document).on("click", "#zoomOut", function () {
+    $(document).on("click", "#zoomOut", function (e) {
+        e.preventDefault(); e.stopPropagation();
         currentZoom = Math.max(currentZoom * 0.8, 0.3);
         updateImageTransform();
     });
 
-    $(document).on("click", "#zoomReset", function () {
+    $(document).on("click", "#zoomReset", function (e) {
+        e.preventDefault(); e.stopPropagation();
         currentZoom = 1;
         currentRotation = 0;
         translateX = translateY = 0;
         updateImageTransform();
     });
 
-    $(document).on("click", "#rotateLeft", function () {
+    $(document).on("click", "#rotateLeft", function (e) {
+        e.preventDefault(); e.stopPropagation();
         currentRotation -= 90;
         updateImageTransform();
     });
 
-    $(document).on("click", "#rotateRight", function () {
+    $(document).on("click", "#rotateRight", function (e) {
+        e.preventDefault(); e.stopPropagation();
         currentRotation += 90;
         updateImageTransform();
     });

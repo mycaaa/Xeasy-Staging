@@ -135,7 +135,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $schedule->command('reports:vehicle-rate-gaps --company=1')->weeklyOn(1, '08:40')->withoutOverlapping()
             ->appendOutputTo(storage_path('logs/vehicle-rate-gaps.log'));
         // M-08: punch-to-claim mover (replaces the old extract-data.php cron)
-        foreach ([1, 11] as $co) {
+        foreach ([1, 3, 11] as $co) {   // 11 Dec 2026 (point 86): Nursery too
             $schedule->command("punch:run-queue --company={$co}")->everyTenMinutes()->withoutOverlapping()
                 ->appendOutputTo(storage_path('logs/punch-queue.log'));
         }

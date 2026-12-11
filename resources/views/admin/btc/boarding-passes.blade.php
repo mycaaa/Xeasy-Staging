@@ -10,7 +10,8 @@
             <div class="card-header d-flex flex-wrap align-items-center gap-2">
                 <h4 class="card-title mb-0 flex-grow-1"><i class="ri-plane-line me-1"></i>Boarding Pass <span class="text-muted fs-13 fw-normal">tickets booked by the company</span></h4>
                 <button type="button" class="btn btn-sm btn-primary" data-bs-toggle="modal" data-bs-target="#bpUploadModal"><i class="ri-upload-2-line me-1"></i>Upload boarding pass</button>
-                <a href="{{ route('btc.index') }}" class="btn btn-sm btn-outline-secondary">BTC cases</a>
+                {{-- BP-LINK-01 (11 Dec 2026, point 97 G): Air travel BTC cases only (it opened My Requests, the employee's own page) --}}
+                <a href="{{ route('btc.register', ['category' => 'air']) }}" class="btn btn-sm btn-outline-secondary">Air travel BTC cases</a>
                 @if ($desk)
                     <a href="{{ route('btc.export.boarding') }}" class="btn btn-sm btn-outline-success"><i class="ri-file-excel-2-line me-1"></i>Pending list (Excel)</a>
                 @endif
@@ -118,7 +119,7 @@
                 @if ($uploadCases->isEmpty())
                     <p class="small mb-2">There is no air booking {{ $desk ? '' : 'for you ' }}in BTC yet. A boarding pass belongs to an air ticket the company booked:
                         create the BTC case first with category <strong>Travel Desk – Air</strong>, then upload the boarding pass here after the journey.</p>
-                    <a href="{{ route('btc.index') }}" class="btn btn-sm btn-outline-primary">Go to BTC cases</a>
+                    <a href="{{ route('btc.register', ['category' => 'air']) }}" class="btn btn-sm btn-outline-primary">Go to Air travel BTC cases</a>
                 @else
                     <label class="form-label small mb-1" for="bpCase">Air booking</label>
                     <select class="form-select form-select-sm mb-2" id="bpCase" required>

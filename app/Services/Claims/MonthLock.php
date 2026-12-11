@@ -50,10 +50,41 @@ class MonthLock
     {
         $own = (int) date('n', strtotime($billDate));
         if (! self::closed($conn, $yearId, $empId, $own)) {
+            if ($late = self::pastCutoff($conn, $yearId, $empId, $own)) {
+                return [null, $late];
+            }
+
             return [$own, null];
         }
 
         return [null, self::lockedMessage($own)];
+    }
+
+    /**
+     * MONTH-LOCK-03 (11 Dec 2026, testing point 85): a month whose last submission date has passed (Submission
+     * Settings) cannot be submitted, so nothing more may be uploaded into it either - before, the app took bills and
+     * odometer readings of such a month and only refused at Submit. Finance reopens it as for a late submission
+     * (Allow Submission sets SubPermission = 'Y'); then uploads work again. Returns the message, or null when open.
+     */
+    public static function pastCutoff(string $conn, int $yearId, int $empId, int $month): ?string
+    {
+        if ($empId <= 0 || $month < 1 || $month > 12 || $yearId <= 0) {
+            return null;
+        }
+        try {
+            $sub = DB::connection($conn)->table("y{$yearId}_monthexpensefinal")->where('EmployeeID', $empId)->where('Month', $month)
+                ->where('YearId', $yearId)->value('SubPermission');
+            $company = $conn === 'expense_vvnr' ? 11 : ($conn === 'expense_nursery' ? 3 : 1);
+            $msg = app(\App\Services\ClaimRules\ClaimSubmissionValidator::class)->submissionCutoff($company, $yearId, $month, $sub, $conn);
+            if ($msg) {
+                return 'The last date to submit '.self::name($month).' claims has passed, so no more bills or odometer readings can be added to '
+                    .self::name($month).'. If one has to be added, ask Finance to allow a late submission for '.self::name($month).'.';
+            }
+        } catch (\Throwable $e) {
+            Log::warning('MONTH-LOCK-03: cut-off check failed', ['e' => $e->getMessage()]);
+        }
+
+        return null;
     }
 
     /** MONTH-LOCK-02: what the employee is told when a bill of a submitted month is refused. */
@@ -94,7 +125,10 @@ class MonthLock
     {
         $m = (int) date('n', strtotime($date));
 
-        return self::closed($conn, $yearId, $empId, $m)
-            ? 'Your '.self::name($m).' claim is already submitted; '.$what.' of '.self::name($m).' cannot be added any more.' : null;
+        if (self::closed($conn, $yearId, $empId, $m)) {
+            return 'Your '.self::name($m).' claim is already submitted; '.$what.' of '.self::name($m).' cannot be added any more.';
+        }
+
+        return self::pastCutoff($conn, $yearId, $empId, $m); // MONTH-LOCK-03
     }
 }

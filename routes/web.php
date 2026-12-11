@@ -124,6 +124,8 @@ Route::middleware('auth')->group(function () {
     Route::get('dashboard', [DashboardController::class, 'index'])->name('dashboard');
     Route::get('dashboard/my-claims', [DashboardController::class, 'getMyClaimsMonthWise'])->name('dashboard.my-claims');
     Route::get('dashboard/odometer-trend', [DashboardController::class, 'getOdometerTrendByYear'])->name('dashboard.odometer-trend');
+    // BTC-SHARE-01 (point 83): the employee's share of settled Bill-To-Company requests they took part in
+    Route::get('dashboard/btc-share', [DashboardController::class, 'btcShare'])->name('dashboard.btc-share');
     // LV-S11 / LV-U04: the git command panel route was removed (no controller; never on a live server)
     // Submission Deadline Settings
     Route::get('admin/submission-settings', [\App\Http\Controllers\admin\SubmissionSettingController::class, 'index'])->name('admin.submission-settings.index');

@@ -330,7 +330,10 @@ class ClaimSubmissionValidator
         // GST-01: a GSTIN typed on the punch form must pass the offline check (empty is allowed)
         if (config('claim_rules.gstin.enabled', true) && trim((string) ($form['gstin'] ?? '')) !== '') {
             $g = \App\Support\Gstin::check($form['gstin']);
-            if ($g['status'] !== 'valid') {
+            // GST-02 (11 Dec 2026, testing point 88): only a GSTIN that is not in the GSTIN format (or has an unknown
+            // state code) stops the save. A check-digit mismatch no longer blocks punching - the number is saved as
+            // printed on the bill and marked "check digit mismatch" for the verifier (bills do carry such numbers).
+            if (! in_array($g['status'], ['valid', 'invalid_checksum'], true)) {
                 $errors[] = $g['message'];
             }
         }

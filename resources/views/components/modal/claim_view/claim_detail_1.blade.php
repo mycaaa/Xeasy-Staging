@@ -542,14 +542,20 @@
         <div class="col-md-4 mb-1">
             {{-- GST-01: vendor GSTIN from the bill, checked offline (format, state, check digit) --}}
             <small class="form-text text-muted">Hotel / Vendor GSTIN
+                {{-- GST-02 (point 88): the badge follows what is typed in the box (it showed the saved / read value) --}}
+                <span id="gstinBadge">
                 @if ($gstinChk['status'] === 'valid')
                     <span class="badge bg-success-subtle text-success">Valid · {{ $gstinChk['state'] }}</span>
+                @elseif ($gstinChk['status'] === 'invalid_checksum')
+                    <span class="badge bg-warning-subtle text-warning-emphasis" title="{{ $gstinChk['message'] }}">Check character mismatch</span>
                 @elseif ($gstinChk['status'] !== 'missing')
-                    <span class="badge bg-danger-subtle text-danger">Invalid</span>
+                    <span class="badge bg-danger-subtle text-danger" title="{{ $gstinChk['message'] }}">Not a GSTIN format</span>
                 @endif
+                </span>
             </small>
             <input type="text" maxlength="15" class="form-control text-uppercase" id="gstin" name="gstin" placeholder="15-character GSTIN, if printed on the bill" aria-label="15-character GSTIN, if printed on the bill"
-                value="{{ $gstinVal }}" />
+                value="{{ $gstinVal }}"
+                oninput="(function(el){var C='0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ',g=(el.value||'').toUpperCase().replace(/[^0-9A-Z]/g,''),b=document.getElementById('gstinBadge');if(!b)return;if(!g){b.innerHTML='';return;}if(!/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(g)){b.innerHTML='<span class=&quot;badge bg-danger-subtle text-danger&quot;>'+(g.length<15?(g.length+' of 15 characters'):'Not a GSTIN format')+'</span>';return;}var s=0;for(var i=0;i<14;i++){var p=C.indexOf(g[i])*((i%2)+1);s+=Math.floor(p/36)+(p%36);}var ok=C[(36-(s%36))%36]===g[14];b.innerHTML=ok?'<span class=&quot;badge bg-success-subtle text-success&quot;>Valid</span>':'<span class=&quot;badge bg-warning-subtle text-warning-emphasis&quot;>Check character mismatch - saved as typed</span>';})(this)" />
         </div>
         <div class="col-md-4 mb-1">
             <small class="form-text text-muted">Billing Instruction</small>

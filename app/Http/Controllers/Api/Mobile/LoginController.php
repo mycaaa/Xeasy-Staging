@@ -139,6 +139,7 @@ class LoginController extends BaseMobileController
                 if ($platform == "ios") {
                     DB::connection($hrimsConn)->update("update hrm_employee set xeasy_tokenid_ios=? where EmployeeID=?", [$token, $info["EmployeeID"]]);
                 }
+                \App\Support\AppToken::remember((int) $info["EmployeeID"], (string) $token, (string) $platform); // APP-TOKEN-01
 
                 // Get grade
                 $sGr = DB::connection($hrimsConn)
