@@ -28,8 +28,17 @@
         </thead>
         <tbody>
         @forelse ($rows as $c)
-            @php $af = $c->advanceFigures(); @endphp
+            @php
+                $af = $c->advanceFigures();
+                // BTC-96-01: on the Punch Screen a new bill (type not chosen) opens the bill type form first
+                $clf = ! empty($classify) && $c->status === 'scanned' ? $c->files()->where('kind', 'bill')->orderByDesc('id')->first() : null;
+                $clAttr = $clf !== null || (! empty($classify) && $c->status === 'scanned');
+            @endphp
+            @if ($clAttr)
+            <tr role="button" data-classify="{{ $c->id }}" data-no="{{ $c->case_no }}" data-file="{{ $clf ? route('btc.file', $clf->id) : '' }}" data-pdf="{{ $clf && str_ends_with(strtolower($clf->file_name), '.pdf') ? 1 : 0 }}">
+            @else
             <tr role="button" data-open="{{ $c->id }}">
+            @endif
                 @if (! empty($pick))<td onclick="event.stopPropagation()"><input type="checkbox" form="paForm" name="ids[]" value="{{ $c->id }}" class="qt-pick" aria-label="Tick {{ $c->case_no }}"></td>@endif
                 <td class="fw-semibold nw">{{ $c->case_no }}@if ($c->on_hold)<span class="sub"><span class="badge bg-danger">On hold</span></span>@endif</td>
                 <td>{{ trim($c->emp_code.' '.$c->emp_name) ?: '-' }}<span class="sub">{{ $c->department_name }}</span></td>
@@ -87,7 +96,7 @@
                 </td>
                 <td class="nw">{{ $c->statusPill() }}</td>
                 <td class="small nw">{{ optional($c->updated_at)->format('d-m-Y') }}<span class="sub">{{ optional($c->updated_at)->format('H:i') }}</span></td>
-                <td><button type="button" class="xe-btn xe-btn-blue" data-open="{{ $c->id }}">Open</button></td>
+                <td class="nw">@if ($clAttr)<button type="button" class="xe-btn xe-btn-blue" data-classify="{{ $c->id }}" data-no="{{ $c->case_no }}" data-file="{{ $clf ? route('btc.file', $clf->id) : '' }}" data-pdf="{{ $clf && str_ends_with(strtolower($clf->file_name), '.pdf') ? 1 : 0 }}">Punch</button> <button type="button" class="xe-btn xe-btn-plain" data-open="{{ $c->id }}">View</button>@else<button type="button" class="xe-btn xe-btn-blue" data-open="{{ $c->id }}">Open</button>@endif</td>
             </tr>
         @empty
             <tr><td colspan="{{ 8 + $nAmt + (empty($payCols) ? 0 : 2) + (empty($pick) ? 0 : 1) }}" class="text-center text-muted py-4">Nothing here.</td></tr>

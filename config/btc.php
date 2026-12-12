@@ -124,7 +124,10 @@ return [
         'booked' => 'Booked / service in progress',
         'bill_with_dms' => 'Physical bill with DMS',
         'bill_with_finance' => 'Bill with Finance (to scan and upload)',
-        'scanned' => 'Scanned - to classify',
+        // BTC-96-01 (12 Dec 2026, testing point 96 / 75): DMS scans and hands over, Finance confirms receipt, then the
+        // bill type and whom it is for are chosen on the Punch Screen itself (the separate Classification step is gone)
+        'pending_receipt' => 'Handed over - Finance receipt to confirm',
+        'scanned' => 'Received - to punch (bill type to choose)',
         'bill_submitted' => 'Classified - to punch',
         'extracted' => 'Finance level verification',
         'finance_verified' => 'Verified - Focus entry',
@@ -145,7 +148,7 @@ return [
     // BTC-UI-01 (26 Nov 2026, testing point 22): the colour family of each status pill (words always shown with it)
     'status_tones' => [
         'draft' => 'draft', 'pending_manager' => 'wait', 'booking_requested' => 'admin', 'advance_requested' => 'wait', 'advance_paid' => 'admin',
-        'booked' => 'admin', 'bill_with_dms' => 'admin', 'bill_with_finance' => 'fin', 'scanned' => 'fin', 'bill_submitted' => 'fin', 'extracted' => 'fin',
+        'booked' => 'admin', 'bill_with_dms' => 'admin', 'bill_with_finance' => 'fin', 'pending_receipt' => 'admin', 'scanned' => 'fin', 'bill_submitted' => 'fin', 'extracted' => 'fin',
         'finance_verified' => 'fin', 'focus_done' => 'fin', 'fin_approved' => 'fin', 'paid' => 'done', 'closed' => 'done',
         'returned' => 'back', 'rejected' => 'back', 'cancelled' => 'stop', 'class_approval' => 'wait',
     ],
@@ -165,7 +168,7 @@ return [
         'draft' => 'Requester', 'returned' => 'Requester', 'advance_paid' => 'Requester',
         'pending_manager' => 'Manager', 'class_approval' => 'Manager',
         'booking_requested' => 'Admin', 'bill_with_dms' => 'DMS',
-        'advance_requested' => 'Finance', 'bill_with_finance' => 'Finance', 'scanned' => 'Finance', 'extracted' => 'Finance',
+        'advance_requested' => 'Finance', 'bill_with_finance' => 'Finance', 'pending_receipt' => 'Finance', 'scanned' => 'Punch', 'extracted' => 'Finance',
         'finance_verified' => 'Finance', 'focus_done' => 'Finance', 'bill_submitted' => 'Punch',
         'fin_approved' => 'Treasury', 'paid' => 'Accounts',
         // booked: Admin for an admin booking, else the requester (to upload the bill); closed / rejected / cancelled: none
@@ -388,7 +391,8 @@ return [
     // then entity (VNR / VVNR): [ledger code, sub-ledger code or 'N/A']. A missing entity means "not given": the export
     // stops for that case and lists it, it never guesses a code.
     'focus_export' => [
-        'business_entity' => ['VNR' => '120', 'VVNR' => env('BTC_FOCUS_ENTITY_VVNR', '')],   // VVNR: Finance to confirm
+        // BTC-96-19 (12 Dec 2026, testing point 96 section 19): Business Entity 120 for every company under BTC (VNR and VVNR)
+        'business_entity' => ['VNR' => '120', 'VVNR' => env('BTC_FOCUS_ENTITY_VVNR') ?: '120'],
         'vendor_series' => 'JV/BTC/{fy}/',           // (before 25 Nov) JV/BTC/2026-27/0001
         // BTC-FOCUS-05 (25 Nov 2026, testing point 19): JV/BTC/26-27/2511/0026 - FY, DDMM of the import day, running no. for the FY
         'vendor_doc' => env('BTC_FOCUS_JV_DOC', 'JV/BTC/{fys}/{ddmm}/'),

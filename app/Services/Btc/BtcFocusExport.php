@@ -440,8 +440,10 @@ class BtcFocusExport
         $e = [];
         if (trim((string) $c->bill_no) === '') {
             $e[] = 'bill no. missing';
-        } elseif (BtcCase::where('id', '!=', $c->id)->where('company_id', $c->company_id)->whereNotIn('status', ['cancelled', 'rejected'])
-            ->where('bill_no', $c->bill_no)->where(fn ($q) => $q->where('vendor_name', $c->vendor_name)->when($c->vendor_gstin, fn ($w) => $w->orWhere('vendor_gstin', $c->vendor_gstin)))->exists()) {
+        } elseif ((trim((string) $c->vendor_name) !== '' || trim((string) $c->vendor_gstin) !== '')   // BTC-96-12: no vendor, no vendor match
+            && BtcCase::where('id', '!=', $c->id)->where('company_id', $c->company_id)->whereNotIn('status', ['cancelled', 'rejected'])
+            ->where('bill_no', $c->bill_no)->where(fn ($q) => $q->when(trim((string) $c->vendor_name) !== '', fn ($w) => $w->orWhere('vendor_name', $c->vendor_name))
+                ->when(trim((string) $c->vendor_gstin) !== '', fn ($w) => $w->orWhere('vendor_gstin', $c->vendor_gstin)))->exists()) {
             $e[] = 'bill no. '.$c->bill_no.' is on another case of this vendor';
         }
         if (trim((string) $c->vendor_code) === '') {
@@ -516,7 +518,7 @@ class BtcFocusExport
                 $entity = $m['entity'] ?? $billEntity;
                 [$ledger, $sub] = $ledgerOf($e['type'], $entity);
                 if ($be($entity) === '') {
-                    $err[] = "Business Entity for {$entity} not set (BTC_FOCUS_ENTITY_VVNR) - Finance to confirm";
+                    $err[] = "Business Entity for {$entity} not set";
                 }
                 if (! $m) {
                     $err[] = 'no employee master for the dimensions of '.($e['kind'] === 'guest' ? 'the guest share (requester)' : $e['code']);

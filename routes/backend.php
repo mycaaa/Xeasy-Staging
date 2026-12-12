@@ -1220,6 +1220,8 @@ Route::prefix('btc')->name('btc.')->group(function () {
     // BTC-SCAN-01 (19 Nov 2026): Scanner, Classification, Punch Screen, Finance Advance Approval
     Route::get('/scanner', [\App\Http\Controllers\admin\BtcV2Controller::class, 'scanner'])->name('scanner');
     Route::post('/scanner', [\App\Http\Controllers\admin\BtcV2Controller::class, 'scannerStore'])->middleware('throttle:30,1')->name('scanner.store');
+    Route::get('/receipt', [\App\Http\Controllers\admin\BtcV2Controller::class, 'receipt'])->name('receipt');   // BTC-96-01
+    Route::post('/receipt', [\App\Http\Controllers\admin\BtcV2Controller::class, 'receiptConfirm'])->middleware('throttle:30,1')->name('receipt.confirm');
     Route::get('/classification', [\App\Http\Controllers\admin\BtcV2Controller::class, 'classification'])->name('classification');
     Route::post('/classification/{id}', [\App\Http\Controllers\admin\BtcV2Controller::class, 'classify'])->whereNumber('id')->middleware('throttle:60,1')->name('classify');
     Route::post('/classification/{id}/suggest', [\App\Http\Controllers\admin\BtcV2Controller::class, 'suggest'])->whereNumber('id')->middleware('throttle:30,1')->name('classify.suggest');   // BTC-CLASSIFY-02

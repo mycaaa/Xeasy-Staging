@@ -25,7 +25,11 @@
             <div class="col-md-5"><label class="form-label small mb-1" for="scSup">Supporting documents (optional)</label><input type="file" id="scSup" name="supporting[]" multiple accept=".pdf,.jpg,.jpeg,.png" class="form-control form-control-sm"></div>
             <div class="col-md-5"><label class="form-label small mb-1" for="scRemark">Remark</label><input id="scRemark" name="remark" maxlength="500" value="{{ old('remark') }}" class="form-control form-control-sm"></div>
             <div class="col-md-2 d-flex align-items-end"><button class="xe-btn xe-btn-blue w-100" id="scGo"><i class="ri-scan-line"></i> Save scans</button></div>
-            <div class="col-12 small text-muted">Scanned by, date and time, and the source are recorded; the scan is kept as it is. Bills without a request go to Classification; a bill scanned against its request goes straight to the Punch Screen.</div>
+            @if (! empty($canReceive))
+                <div class="col-12"><div class="form-check"><input class="form-check-input" type="checkbox" name="received" value="1" id="scRecv" @checked(old('received'))>
+                    <label class="form-check-label small" for="scRecv">Received by Finance now (I hold the physical / soft bill) - skip Receipt Confirmation</label></div></div>
+            @endif
+            <div class="col-12 small text-muted">Scanned by, date and time, and the source are recorded; the scan is kept as it is. The scans are handed over to Finance, who confirm receipt on Receipt Confirmation; the bill type and whom it is for are then chosen on the Punch Screen (a bill scanned against its request keeps the request's type).</div>
         </form>
     </div></section>
     @include('admin.btc.pages._queue-table')

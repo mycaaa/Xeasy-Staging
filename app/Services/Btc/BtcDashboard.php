@@ -34,7 +34,8 @@ class BtcDashboard
         'booked' => ['Service / bill submission (booked)', 'requests', 'btc.register', ['status' => 'booked'], 'Admin / requester'],
         'bill_with_dms' => ['Physical bill with DMS', 'bills', 'btc.register', ['status' => 'bill_with_dms'], 'DMS'],
         'bill_with_finance' => ['Scanning', 'bills', 'btc.scanner', ['tab' => 'waiting'], 'Finance (scan)'],
-        'scanned' => ['Classification', 'bills', 'btc.classification', [], 'Finance (classification)'],
+        'pending_receipt' => ['Receipt confirmation', 'bills', 'btc.receipt', [], 'Finance (receipt)'],   // BTC-96-01
+        'scanned' => ['Punch Screen (type to choose)', 'bills', 'btc.punch', ['tab' => 'toclassify'], 'Finance (punch)'],
         'bill_submitted' => ['Punching', 'bills', 'btc.punch', [], 'Finance (punch)'],
         'extracted' => ['Finance verification', 'bills', 'btc.verifier', [], 'Finance verifier'],
         'finance_verified' => ['Focus entry', 'bills', 'btc.verifier', [], 'Finance verifier'],
@@ -327,7 +328,8 @@ class BtcDashboard
             $ex('Bill submission pending (over the stage time)', $over(['booked', 'advance_paid']), 'Requester / Admin', 'medium', route('btc.register', ['set' => 'awaited'])),
             $ex('Physical bill pending with DMS', $over(['bill_with_dms']), 'DMS', 'medium', route('btc.register', ['status' => 'bill_with_dms'])),
             $ex('Scanning pending', $over(['bill_with_finance']), 'Finance (scan)', 'medium', route('btc.scanner', ['tab' => 'waiting'])),
-            $ex('Classification pending', $over(['scanned']), 'Finance (classification)', 'medium', route('btc.classification')),
+            $ex('Receipt confirmation pending', $over(['pending_receipt']), 'Finance (receipt)', 'medium', route('btc.receipt')),   // BTC-96-01
+            $ex('Bill type to choose (Punch Screen)', $over(['scanned']), 'Finance (punch)', 'medium', route('btc.punch', ['tab' => 'toclassify'])),
             $ex('Invoice reading failed (punch by hand)', $open->where('status', 'bill_submitted')->where('extract_status', 'failed'), 'Finance (punch)', 'low', route('btc.punch')),
             $ex('Finance verification overdue', $over(['extracted', 'finance_verified']), 'Finance verifier', 'high', route('btc.verifier')),
             $ex('Payment approval overdue', $over(['focus_done']), 'Finance approver', 'high', route('btc.approval')),

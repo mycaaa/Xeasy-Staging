@@ -182,6 +182,16 @@ class BtcCase extends Model
      * BTC-MGR-RET-01 (1 Dec 2026, testing point 60): the reporting manager sent the request back for correction - it is a
      * draft again (the requester corrects and submits it), with the manager's reason in manager_remark.
      */
+    /**
+     * BTC-96-01 (12 Dec 2026, testing point 96 / 75): a bill scanned with no BTC request, whose type and person are not
+     * chosen yet (chosen on the Punch Screen once Finance has confirmed receipt).
+     */
+    public function isScanEntry(): bool
+    {
+        return $this->route === 'direct_bill' && ! (int) $this->employee_id && in_array($this->category, ['other', null, ''], true)
+            && in_array($this->status, ['pending_receipt', 'scanned'], true);
+    }
+
     public function isReturnedForCorrection(): bool
     {
         return $this->status === 'draft' && ! empty($this->manager_action_at) && (string) $this->manager_remark !== '';
@@ -340,7 +350,8 @@ class BtcCase extends Model
             'advance_requested' => match ($this->adv_stage ?? null) {
                 'instructed' => 'Finance Advance (pay - instructed)', 'approved' => 'Finance (payment instruction)', default => 'Finance Advance Approval',
             },
-            'scanned' => 'Classification (bill type)',
+            'pending_receipt' => 'Finance (confirm receipt of the bill)',   // BTC-96-01
+            'scanned' => 'Punch Screen (bill type and punching)',
             // BTC-V2 (19 Nov 2026): admin bookings - Admin hands the physical bill to DMS, DMS to Finance; advance cases -
             // the employee uploads the bill against his request
             'booked' => $this->route === 'admin_booking' ? 'BTC Admin (physical bill to DMS)' : 'Requester (upload the bill)',

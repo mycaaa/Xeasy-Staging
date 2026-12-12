@@ -23,6 +23,7 @@ class BtcController extends Controller
             // BTC-V2 (19 Nov 2026): the revised queues (each also has its own screen in the BTC menu)
             'dms' => ['DMS: physical bills', ['bill_with_dms'], 'btc.dms'],
             'upload' => ['Finance: to upload', ['bill_with_finance'], 'btc.bill_upload|btc.finance'],
+            'receipt' => ['Receipt to confirm', ['pending_receipt'], 'btc.bill_upload|btc.finance'],   // BTC-96-01
             'extraction' => ['Punch Screen', ['scanned', 'bill_submitted'], 'btc.bill_upload|btc.finance'],
             'verifier' => ['Finance level verification', ['extracted', 'finance_verified'], 'btc.verifier'],
             'approval' => ['Finance Approval', ['focus_done'], 'btc.fin_approver'],
@@ -490,7 +491,7 @@ class BtcController extends Controller
             'case' => $c, 'status_label' => $c->statusLabel(), 'category_label' => $c->categoryLabel(),
             // BTC-SCAN-SRC-01 (23 Nov 2026, testing point 6): a bill scanned without a request shows where it came from
             // (e.g. "Scanned bill - received from Admin"), not "C · Final bill after the activity"
-            'route_label' => ($c->route === 'direct_bill' && $c->bill_source && ($c->status === 'scanned' || str_starts_with((string) $c->purpose, 'Scanned bill')
+            'route_label' => ($c->route === 'direct_bill' && $c->bill_source && (in_array($c->status, ['scanned', 'pending_receipt'], true) || str_starts_with((string) $c->purpose, 'Scanned bill')
                 || \App\Models\BtcCaseLog::where('btc_case_id', $c->id)->where('action', 'scanned')->exists()))
                 ? 'Scanned bill - received from '.config('btc.bill_sources.'.$c->bill_source, $c->bill_source)
                 : config("btc.routes.{$c->route}"),

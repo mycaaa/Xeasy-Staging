@@ -85,7 +85,7 @@ $(function () {
     const SHOW_FLOW = @json($showFlow);   // BTC-REQ-08
     const SHORT_TONES_W = @json((array) config('btc.short_tones'));   // BTC-MYREQ-01 (testing point 32)
     // BTC-V2 (19 Nov 2026): the revised stages
-    const FLOW_A = ['booked', 'bill_with_dms', 'bill_with_finance'];
+    const FLOW_A = ['booked', 'bill_with_dms', 'bill_with_finance', 'pending_receipt'];
     const FLOW = ['bill_submitted', 'extracted', 'finance_verified', 'focus_done', 'fin_approved', 'paid', 'closed'];
     const kv = (l, v) => v ? `<div class="col-md-3"><p class="btc-label">${l}</p><div class="btc-val">${v}</div></div>` : '';
     // BTC-FIN-02: Dr/Cr lines as a table
@@ -331,7 +331,7 @@ $(function () {
     }
     function openCase(id) {
         $.get('{{ url('btc/case') }}/' + id, function (d) {
-            const c = d.case, steps = (c.route === 'admin_booking' ? FLOW_A : (c.route === 'direct_bill' ? ['scanned'] : [])).concat(FLOW), at = steps.indexOf(c.status);
+            const c = d.case, steps = (c.route === 'admin_booking' ? FLOW_A : (c.route === 'direct_bill' ? ['pending_receipt', 'scanned'] : [])).concat(FLOW), at = steps.indexOf(c.status);
             $('#btcCaseTitle').html(`<span class="btc-casehead">${esc(c.case_no)} ${SHOW_FLOW ? `<span class="btc-pill btc-pill--${(TONES[c.status] || 'stop')}">${esc(d.status_label)}</span>` : `<span class="btc-pill btc-pill--${(SHORT_TONES_W[d.short_status] || 'wait')}">${esc(d.short_status)}</span>`}</span>`);   // BTC-UI-01; BTC-MYREQ-01: one word for the requester
             const flow = steps.map((s, i) => `<span class="btc-step ${i < at ? 'done' : (i === at ? 'now' : '')}">${STATUS[s]}</span>`).join(' › ');
             const files = d.files.map(f => `<a class="me-3" target="_blank" href="${f.url}"><i class="ri-file-line"></i> ${esc(f.kind.replace('_', ' '))}: ${esc(f.name)}</a>`).join('') || '<span class="text-muted">none</span>';

@@ -180,15 +180,24 @@ class BtcV2Controller extends Controller
         $me = auth()->id();
 
         return $this->queue('scanner', 'Scanner', 'ri-scan-line',
-            'Scan the bills received (physical bills from DMS, vendors, e-mail, other departments). Several bills can be scanned at once; each is then given its type on Classification. A bill for a known BTC request can be scanned against it.',
+            'Scan the bills received (physical bills from DMS, vendors, e-mail, other departments). Several bills can be scanned at once. A bill for a known BTC request can be scanned against it. The scans are handed over to Finance, who confirm receipt; the bill type and whom it is for are chosen on the Punch Screen.',
             [
                 'today' => ['Scanned today', fn ($q) => $q->whereNotNull('bill_uploaded_at')->whereDate('bill_uploaded_at', now()->toDateString())],
-                'toclassify' => ['To classify', fn ($q) => $q->where('status', 'scanned')],
+                'handed' => ['Handed over - receipt pending', fn ($q) => $q->where('status', 'pending_receipt')],   // BTC-96-01
                 'waiting' => ['Physical bills with Finance', fn ($q) => $q->where('status', 'bill_with_finance')],
                 'with_dms' => ['Physical bills with DMS', fn ($q) => $q->where('status', 'bill_with_dms')],
                 'mine' => ['Scanned by me', fn ($q) => $q->where('bill_uploaded_by', $me)],
             ], (string) $request->input('tab', 'today'), $request,
-            ['sources' => config('btc.bill_sources'), 'preselect' => $request->filled('case') ? BtcCase::find((int) $request->input('case')) : null]);
+            ['sources' => config('btc.bill_sources'), 'preselect' => $request->filled('case') ? BtcCase::find((int) $request->input('case')) : null,
+                'canReceive' => $this->isFinance()]);
+    }
+
+    /** BTC-96-01: Finance (bill upload / finance) - may confirm receipt of what it scans itself. */
+    private function isFinance(): bool
+    {
+        $u = auth()->user();
+
+        return $u && ($u->can('btc.admin') || $u->can('btc.bill_upload') || $u->can('btc.finance'));
     }
 
     public function scannerStore(Request $request)
@@ -205,6 +214,9 @@ class BtcV2Controller extends Controller
         $user = auth()->user();
         $wf = app(BtcWorkflow::class);
         $bills = (array) $request->file('bills', []);
+        // BTC-96-01 (12 Dec 2026, testing point 96 / 75): DMS hands the scans over and Finance confirms receipt; Finance
+        // scanning a bill it holds itself may tick "received by Finance now" (recorded as the receipt)
+        $received = $request->boolean('received') && $this->isFinance();
         if (! empty($v['case_id'])) {
             if (count($bills) > 1) {
                 return back()->withErrors(['bills' => 'Against a BTC request scan one bill (add the rest as supporting documents).'])->withInput();
@@ -218,27 +230,35 @@ class BtcV2Controller extends Controller
                 $this->storeFile($c, $f, 'supporting', $i + 1, $user);
             }
             try {
-                $c = $wf->act($c->fresh(), 'finance_upload', ['bill_source' => $v['bill_source'], 'remark' => trim('Scanned. '.($v['remark'] ?? ''))], $user);
+                if (! $received) {
+                    $c->bill_source = $v['bill_source'];
+                    $c = $wf->act($c->fresh(), 'handover', ['remark' => trim((string) ($v['remark'] ?? ''))], $user);
+
+                    return redirect()->route('btc.scanner', ['tab' => 'handed'])->with('success', "Bill scanned against {$c->case_no} and handed over; Finance confirms receipt, then it is on the Punch Screen.");
+                }
+                $c = $wf->act($c->fresh(), 'finance_upload', ['bill_source' => $v['bill_source'], 'remark' => trim('Scanned, received by Finance. '.($v['remark'] ?? ''))], $user);
             } catch (\RuntimeException $e) {
                 return back()->withErrors(['bills' => $c->case_no.': '.$e->getMessage()]);
             }
 
             return redirect()->route('btc.scanner', ['tab' => 'today'])->with('success', "Bill scanned against {$c->case_no}; it is on the Punch Screen ({$c->categoryLabel()}).");
         }
-        // bills with no request: one scanned case each, to be classified
+        // bills with no request: one scanned case each - handed over (Finance confirms receipt), then the type and person
+        // are chosen on the Punch Screen
         $made = [];
+        $status = $received ? 'scanned' : 'pending_receipt';
         foreach ($bills as $i => $file) {
-            $c = DB::transaction(function () use ($v, $user) {
+            $c = DB::transaction(function () use ($v, $user, $status, $received) {
                 $c = BtcCase::create([
                     'case_no' => 'TMP'.uniqid(), 'company_id' => (int) session('company_id', 1), 'route' => 'direct_bill', 'category' => 'other',
-                    'employee_id' => 0, 'purpose' => 'Scanned bill - to classify', 'status' => 'scanned', 'created_by' => $user->id,
+                    'employee_id' => 0, 'purpose' => 'Scanned bill - to classify', 'status' => $status, 'created_by' => $user->id,
                     'gst_amount' => 0, 'advance_amount' => 0, 'bill_source' => $v['bill_source'], 'bill_uploaded_by' => $user->id, 'bill_uploaded_at' => now(),
                     'boarding_pass_required' => false, 'original_required' => false,
                 ]);
                 $c->case_no = sprintf('BTC/%s/%05d', now('Asia/Kolkata')->format('y'), $c->id);
                 $c->save();
-                \App\Models\BtcCaseLog::create(['btc_case_id' => $c->id, 'action' => 'scanned', 'from_status' => null, 'to_status' => 'scanned',
-                    'remark' => trim('Bill scanned ('.config('btc.bill_sources.'.$v['bill_source']).'). '.($v['remark'] ?? '')), 'user_id' => $user->id, 'user_name' => $user->name]);
+                \App\Models\BtcCaseLog::create(['btc_case_id' => $c->id, 'action' => 'scanned', 'from_status' => null, 'to_status' => $status,
+                    'remark' => trim('Bill scanned ('.config('btc.bill_sources.'.$v['bill_source']).')'.($received ? ', received by Finance' : ', handed over to Finance').'. '.($v['remark'] ?? '')), 'user_id' => $user->id, 'user_name' => $user->name]);
 
                 return $c;
             });
@@ -251,7 +271,56 @@ class BtcV2Controller extends Controller
             $made[] = $c->case_no;
         }
 
-        return redirect()->route('btc.scanner', ['tab' => 'toclassify'])->with('success', count($made).' bill(s) scanned: '.implode(', ', $made).'. Give each its type on Classification.');
+        return $received
+            ? redirect()->route('btc.punch', ['tab' => 'toclassify'])->with('success', count($made).' bill(s) scanned: '.implode(', ', $made).'. Choose each one\'s type and punch it here.')
+            : redirect()->route('btc.scanner', ['tab' => 'handed'])->with('success', count($made).' bill(s) scanned and handed over: '.implode(', ', $made).'. Finance confirms receipt, then punches them.');
+    }
+
+    /**
+     * BTC-96-01 (12 Dec 2026, testing point 96 / 75): Receipt Confirmation - Finance confirms the scanned bills handed over
+     * by DMS (direct bills and bills of BTC requests alike). A request's bill is then read and goes to the Punch Screen;
+     * a bill with no request goes to the Punch Screen to have its type and person chosen there.
+     */
+    public function receipt(Request $request)
+    {
+        $this->need('btc.bill_upload|btc.finance|btc.audit');
+        $me = auth()->id();
+
+        return $this->queue('receipt', 'Receipt Confirmation', 'ri-inbox-archive-line',
+            'Bills scanned and handed over to Finance. Tick the bills you have received and confirm: a bill of a BTC request is read and goes to the Punch Screen; a bill with no request goes to the Punch Screen to choose its type and whom it is for.',
+            [
+                'pending' => ['Receipt to confirm', fn ($q) => $q->where('status', 'pending_receipt')],
+                'today' => ['Confirmed today', fn ($q) => $q->whereExists(fn ($l) => $l->from('btc_case_logs')->whereColumn('btc_case_logs.btc_case_id', 'btc_cases.id')
+                    ->whereIn('btc_case_logs.action', ['confirm_receipt', 'finance_upload'])->where('btc_case_logs.from_status', 'pending_receipt')->whereDate('btc_case_logs.created_at', now()->toDateString()))],
+                'mine' => ['Confirmed by me', fn ($q) => $q->whereExists(fn ($l) => $l->from('btc_case_logs')->whereColumn('btc_case_logs.btc_case_id', 'btc_cases.id')
+                    ->whereIn('btc_case_logs.action', ['confirm_receipt', 'finance_upload'])->where('btc_case_logs.from_status', 'pending_receipt')->where('btc_case_logs.user_id', $me))],
+            ], (string) $request->input('tab', 'pending'), $request, ['pick' => $request->input('tab', 'pending') === 'pending' && $this->isFinance()]);
+    }
+
+    public function receiptConfirm(Request $request)
+    {
+        $this->need('btc.bill_upload|btc.finance');
+        $v = $request->validate(['ids' => 'required|array|min:1|max:100', 'ids.*' => 'integer', 'remark' => 'nullable|string|max:500'],
+            ['ids.required' => 'Tick the bills received.']);
+        $user = auth()->user();
+        $wf = app(BtcWorkflow::class);
+        $ok = [];
+        $bad = [];
+        foreach ($this->cases()->whereIn('id', $v['ids'])->where('status', 'pending_receipt')->get() as $c) {
+            try {
+                $wf->act($c, $c->isScanEntry() ? 'confirm_receipt' : 'finance_upload', ['bill_source' => $c->bill_source ?: 'dms',
+                    'remark' => trim('Receipt confirmed by Finance. '.($v['remark'] ?? ''))], $user);
+                $ok[] = $c->case_no;
+            } catch (\RuntimeException $e) {
+                $bad[] = $c->case_no.': '.$e->getMessage();
+            }
+        }
+        $r = redirect()->route('btc.receipt');
+        if ($ok) {
+            $r = $r->with('success', 'Receipt confirmed for '.count($ok).' bill(s): '.implode(', ', $ok).'. They are on the Punch Screen.');
+        }
+
+        return $bad ? $r->withErrors(['ids' => implode(' | ', $bad)]) : $r;
     }
 
     private function storeFile(BtcCase $c, $file, string $kind, int $i, $user): void
@@ -266,15 +335,9 @@ class BtcV2Controller extends Controller
     public function classification(Request $request)
     {
         $this->need('btc.dms|btc.bill_upload|btc.finance');
-
-        return $this->queue('classification', 'Classification', 'ri-price-tag-3-line',
-            'Open a scanned bill, choose its type (Hotel, HRV, Air, Train, Bus, Meals, Meeting expense) and whom it is for, or link it to the BTC request it belongs to. The bill is then read and goes to the Punch Screen.',
-            [
-                'todo' => ['To classify', fn ($q) => $q->where('status', 'scanned')],
-                'done' => ['Classified', fn ($q) => $q->whereExists(fn ($l) => $l->from('btc_case_logs')->whereColumn('btc_case_logs.btc_case_id', 'btc_cases.id')->where('btc_case_logs.action', 'classify'))],
-            ], (string) $request->input('tab', 'todo'), $request,
-            ['types' => collect((array) config('btc.classification'))->mapWithKeys(fn ($k) => [$k => config("btc.categories.{$k}.label", $k)])->all(),
-                'purposes' => (array) config('btc.purposes', [])]);
+        // BTC-96-01 (12 Dec 2026, testing point 96 / 75): no separate Classification step - the bill type is chosen on the
+        // Punch Screen (old links land there)
+        return redirect()->route('btc.punch', ['tab' => 'toclassify']);
     }
 
     /**
@@ -285,7 +348,7 @@ class BtcV2Controller extends Controller
      */
     public function suggest(int $id)
     {
-        $this->need('btc.dms|btc.bill_upload|btc.finance');
+        $this->need('btc.bill_upload|btc.finance');   // BTC-96-01: Finance classifies on the Punch Screen (not DMS)
         $scan = $this->cases()->where('status', 'scanned')->findOrFail($id);
         $prev = json_decode((string) $scan->extract_json, true);
         if (is_array($prev) && ! empty($prev['suggest'])) {
@@ -369,7 +432,7 @@ class BtcV2Controller extends Controller
 
     public function classify(Request $request, int $id)
     {
-        $this->need('btc.dms|btc.bill_upload|btc.finance');
+        $this->need('btc.bill_upload|btc.finance');   // BTC-96-01
         $v = $request->validate([
             'category' => 'required|in:'.implode(',', (array) config('btc.classification')),
             'link_case_id' => 'nullable|integer',
@@ -442,9 +505,11 @@ class BtcV2Controller extends Controller
         $form = fn (array $cats) => fn ($q) => $q->where('status', 'bill_submitted')->whereIn('category', $cats);
 
         return $this->queue('queue', 'Punch Screen', 'ri-keyboard-box-line',
-            'Bills to punch. Open a bill: the punch form of its type (hired vehicle, air / rail / bus, hotel, meals, team meeting) is filled from the bill reader. Check each field with the bill, choose the employee(s) and the activity, then Focus Export: the JV import rows get their DocNo and the bill goes to Finance level verification.',
+            'Bills to punch. A new bill (no request) first gets its type, whom it is for and the purpose here; then the punch form of its type (hired vehicle, air / rail / bus, hotel, meals, team meeting) is filled from the bill reader. Check each field with the bill, choose the employee(s) and the activity, then Focus Export: the JV import rows get their DocNo and the bill goes to Finance level verification.',
             [
-                'all' => ['All to punch', fn ($q) => $q->where('status', 'bill_submitted')],
+                'all' => ['All to punch', fn ($q) => $q->whereIn('status', ['scanned', 'bill_submitted'])],
+                // BTC-96-01 (12 Dec 2026, testing point 96 / 75): classification is part of punching
+                'toclassify' => ['New bills - type to choose', fn ($q) => $q->where('status', 'scanned')],
                 'vehicle' => ['Hired vehicle', $form(['vehicle'])],
                 'air' => ['Air / Rail / Bus', $form(['air', 'train', 'bus'])],
                 'hotel' => ['Hotel / Lodging', $form(['hotel'])],
@@ -452,7 +517,9 @@ class BtcV2Controller extends Controller
                 'meeting' => ['Team meeting / other', $form(['meeting', 'other'])],
                 'returned' => ['Returned by verification', fn ($q) => $q->where('status', 'bill_submitted')->whereExists(fn ($l) => $l->from('btc_case_logs')->whereColumn('btc_case_logs.btc_case_id', 'btc_cases.id')->where('btc_case_logs.action', 'verify1_return'))],
                 'sent' => ['Sent to verification', fn ($q) => $q->where('status', 'extracted')],
-            ], (string) $request->input('tab', 'all'), $request, ['open' => (int) $request->input('case'), 'punchSheet' => \App\Services\Btc\BtcFocusExport::ready()]);
+            ], (string) $request->input('tab', 'all'), $request, ['open' => (int) $request->input('case'), 'punchSheet' => \App\Services\Btc\BtcFocusExport::ready(),
+                'classify' => ['types' => collect((array) config('btc.classification'))->mapWithKeys(fn ($k) => [$k => config("btc.categories.{$k}.label", $k)])->all(),
+                    'purposes' => (array) config('btc.purposes', [])]]);
     }
 
     /** Finance Advance Approval: pending -> approved -> instructed (then Treasury releases it - BTC-ADV-TREAS-01). */

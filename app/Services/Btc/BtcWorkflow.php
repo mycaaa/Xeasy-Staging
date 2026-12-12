@@ -65,9 +65,14 @@ class BtcWorkflow
         'booked' => [['advance_paid'], null, 'booked'],
         // BTC-V2: the employee uploads the soft copy against his own request; Finance uploads through Bill Upload by Finance
         'submit_bill' => [['booked', 'advance_paid', 'returned'], null, 'bill_submitted'],
-        'finance_upload' => [['booked', 'advance_paid', 'bill_with_dms', 'bill_with_finance', 'returned', 'scanned'], 'btc.bill_upload|btc.finance|btc.dms', 'bill_submitted'],
+        'finance_upload' => [['booked', 'advance_paid', 'bill_with_dms', 'bill_with_finance', 'returned', 'scanned', 'pending_receipt'], 'btc.bill_upload|btc.finance|btc.dms', 'bill_submitted'],
+        // BTC-96-01 (12 Dec 2026, testing point 96 / 75): DMS scans the bill against its request and hands it over; Finance
+        // confirms receipt (a request's bill is then read for the Punch Screen; a bill with no request goes to the Punch
+        // Screen, where its type and whom it is for are chosen)
+        'handover' => [['booked', 'advance_paid', 'bill_with_dms', 'bill_with_finance', 'returned'], 'btc.dms|btc.bill_upload|btc.finance', 'pending_receipt'],
+        'confirm_receipt' => [['pending_receipt'], 'btc.bill_upload|btc.finance', 'scanned'],
         // BTC-SCAN-01: a scanned bill not to be processed (scanned twice, not a BTC bill)
-        'discard_scan' => [['scanned'], 'btc.bill_upload|btc.finance|btc.dms', 'cancelled'],
+        'discard_scan' => [['scanned', 'pending_receipt'], 'btc.bill_upload|btc.finance|btc.dms', 'cancelled'],
         // BTC-V2 Step 2: the read fields corrected and sent to Finance Verifier 1
         'save_extraction' => [['bill_submitted'], 'btc.bill_upload|btc.finance', null],
         'confirm_extraction' => [['bill_submitted'], 'btc.bill_upload|btc.finance', 'extracted'],
@@ -139,7 +144,12 @@ class BtcWorkflow
             'adv_fin_approve', 'adv_fin_reject' => in_array($c->adv_stage ?? null, [null, '', 'pending'], true),
             'adv_instruct' => ($c->adv_stage ?? null) === 'approved',
             'advance_paid' => ! Schema::hasColumn('btc_cases', 'adv_stage') || ! config('btc.advance_approval', true) || ($c->adv_stage ?? null) === 'instructed',
-            'finance_upload' => $c->status !== 'scanned',
+            'finance_upload' => ! in_array($c->status, ['scanned', 'pending_receipt'], true),
+            // BTC-96-01: receipt is confirmed on the Receipt Confirmation screen; only a bill scanned with no request is
+            // discarded (a request's bill is not - that would cancel the request)
+            'handover' => false,
+            'confirm_receipt' => false,
+            'discard_scan' => $c->isScanEntry(),
             // BTC-BUS-01: only a bus request with a class asked for, and once per proposal
             'propose_class' => in_array($c->category, (array) config('btc.passenger_categories', ['bus']), true) && ! empty($c->travel_class)
                 && ($c->class_approval ?? null) !== 'approved',
@@ -629,6 +639,20 @@ class BtcWorkflow
                     $c->adv_fin_remark = $remark;
                 }
                 break;
+            case 'handover':
+                if (! $c->files()->where('kind', 'bill')->exists()) {
+                    throw new RuntimeException('Attach the bill / invoice.');
+                }
+                $c->bill_uploaded_by = $user->id;
+                $c->bill_uploaded_at = $now;
+                $remark = trim('Bill scanned and handed over to Finance'.($remark ? ' - '.$remark : ''));
+                break;
+            case 'confirm_receipt':
+                if (! $c->isScanEntry()) {
+                    throw new RuntimeException('A bill of a BTC request is confirmed with its request (it is read for the Punch Screen).');
+                }
+                $remark = trim('Receipt confirmed by Finance'.($remark ? ' - '.$remark : ''));
+                break;
             case 'discard_scan':
                 if ($remark === '') {
                     throw new RuntimeException('Say why the scanned bill is not processed.');
@@ -1091,25 +1115,43 @@ class BtcWorkflow
 
     public static function duplicates(BtcCase $c)
     {
-        return BtcCase::where('id', '!=', $c->id)->whereNotIn('status', ['cancelled', 'rejected'])
-            ->where(function ($q) use ($c) {
-                if ($c->bill_no) {
-                    $q->orWhere(function ($w) use ($c) {
-                        $w->where('bill_no', $c->bill_no)->where(function ($v) use ($c) {
-                            $v->where('vendor_id', $c->vendor_id)->orWhere('vendor_name', $c->vendor_name);
-                        });
-                    });
+        // BTC-96-12 (12 Dec 2026, testing point 96 section 12): a blank value never matches - a blank invoice no. is not
+        // compared, and with no vendor (id, name or GSTIN) there is no vendor-based match at all (before, an empty vendor
+        // matched every other case with an empty vendor, "where vendor_id is null"); the case itself is left out
+        $vendorId = (int) ($c->vendor_id ?? 0);
+        $vendorName = trim((string) $c->vendor_name);
+        $gstin = strtoupper(trim((string) $c->vendor_gstin));
+        $billNo = trim((string) $c->bill_no);
+        if (! $vendorId && $vendorName === '' && $gstin === '') {
+            return collect();
+        }
+        $sameVendor = function ($v) use ($vendorId, $vendorName, $gstin) {
+            if ($vendorId) {
+                $v->orWhere('vendor_id', $vendorId);
+            }
+            if ($vendorName !== '') {
+                $v->orWhere('vendor_name', $vendorName);
+            }
+            if ($gstin !== '') {
+                $v->orWhere('vendor_gstin', $gstin);
+            }
+        };
+        $byNo = $billNo !== '' && ! in_array(strtolower($billNo), ['0', 'na', 'n/a', '-', 'nil'], true);
+        $byAmt = (float) $c->bill_amount > 0 && $c->bill_date;
+        if (! $byNo && ! $byAmt) {
+            return collect();
+        }
+
+        return BtcCase::where('id', '!=', (int) $c->id)->whereNotIn('status', ['cancelled', 'rejected'])
+            ->where(function ($q) use ($c, $byNo, $byAmt, $billNo, $sameVendor) {
+                if ($byNo) {
+                    $q->orWhere(fn ($w) => $w->where('bill_no', $billNo)->where($sameVendor));
                 }
-                if ($c->bill_amount && $c->bill_date) {
-                    $q->orWhere(function ($w) use ($c) {
-                        $w->where('bill_amount', $c->bill_amount)->whereDate('bill_date', $c->bill_date)
-                            ->where(function ($v) use ($c) {
-                                $v->where('vendor_id', $c->vendor_id)->orWhere('vendor_name', $c->vendor_name);
-                            });
-                    });
+                if ($byAmt) {
+                    $q->orWhere(fn ($w) => $w->where('bill_amount', $c->bill_amount)->whereDate('bill_date', $c->bill_date)->where($sameVendor));
                 }
             })
-            ->get(['id', 'case_no', 'bill_no', 'bill_date', 'bill_amount', 'status']);
+            ->get(['id', 'case_no', 'bill_no', 'bill_date', 'bill_amount', 'status', 'vendor_name']);
     }
 
     /**

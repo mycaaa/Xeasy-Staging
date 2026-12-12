@@ -41,12 +41,14 @@
     } catch (\Throwable $e) {
         $navN = [];
     }
-    // BTC-V2 / BTC-SCAN-01 / BTC-FLOW-18: Scanner -> Classification -> Punch Screen (Focus Export) -> Finance level
+    // BTC-V2 / BTC-SCAN-01 / BTC-FLOW-18: Scanner -> Receipt Confirmation -> Punch Screen (Focus Export) -> Finance level
     // verification -> Payment approval -> Treasury; the number shows the bills waiting at the step
     $pipe = [
         ['btc.scanner', 'Scanner', 'btc.dms|btc.bill_upload|btc.finance', []],
-        ['btc.classification', 'Classification', 'btc.dms|btc.bill_upload|btc.finance', ['scanned']],
-        ['btc.punch', 'Punch Screen', 'btc.bill_upload|btc.finance', ['bill_submitted']],
+        // BTC-96-01 (12 Dec 2026, testing point 96 / 75): DMS hands over -> Finance confirms receipt -> Punch Screen (bill
+        // type and punching together; the separate Classification step is gone)
+        ['btc.receipt', 'Receipt Confirmation', 'btc.bill_upload|btc.finance|btc.audit', ['pending_receipt']],
+        ['btc.punch', 'Punch Screen', 'btc.bill_upload|btc.finance', ['scanned', 'bill_submitted']],
         ['btc.verifier', 'Finance Level Verification', 'btc.verifier|btc.audit', ['extracted']],
         ['btc.approval', 'Payment Approval & Advance Adjustment', 'btc.fin_approver|btc.audit', ['focus_done', 'finance_verified']],
         ['btc.treasury', 'Treasury Payment', 'btc.treasury|btc.audit', ['fin_approved']],

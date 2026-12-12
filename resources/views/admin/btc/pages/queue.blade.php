@@ -37,6 +37,9 @@
     @include('admin.btc.pages._queue-table')
 </div></div>
 @include('admin.btc._casewin')
+@if (! empty($classify))
+    @include('admin.btc.pages._classify')
+@endif
 @endsection
 @push('scripts')
 <script>
