@@ -464,7 +464,7 @@
     </div>
     <div class="col-md-4 mb-1">
         <small class="form-text text-muted">Filled Amount (₹)</small>
-        <input type="text" class="form-control" readonly value="{{ $expense_detail->punching_data->FilledTAmt ?? $expense_detail->FilledTAmt ?? '' }}" />
+        <input type="text" class="form-control js-filled-amt" readonly value="{{ $expense_detail->punching_data->FilledTAmt ?? $expense_detail->FilledTAmt ?? '' }}" />
     </div>
     <div class="col-md-4 mb-1">
         <small class="form-text text-muted">Punching Remark</small>

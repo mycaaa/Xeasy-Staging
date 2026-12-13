@@ -87,12 +87,21 @@ class LateOdometerController extends Controller
             $b = ['1' => 0, '2' => 0, '3' => 0, '4' => 0];
             $details = [];
             $pending = 0;
+            $waiting = 0;
             foreach ($list->sortBy('BillDate') as $c) {
                 $b[LateOdometer::bucket((int) $c->gap)]++;
                 $h = $holds[$c->ExpId] ?? null;
-                if ($h && $h->status === 'pending') {
+                $appr = strtoupper((string) ($c->approval ?? ''));
+                // point 99 (13 Dec 2026): every late entry stays visible here with its approval stage; Punch All punches
+                // only those that need no approval or are approved
+                if ($h && $h->status === 'pending' && $appr === 'P') {
+                    $waiting++;
+                    $st = ['Late upload - pending approval', 'wait'];
+                } elseif ($h && $h->status === 'pending') {
                     $pending++;
-                    $st = ['Pending manual punch', 'pend'];
+                    $st = [$appr === 'A' ? 'Late upload - approved, pending manual punching' : 'Pending manual punching', 'pend'];
+                } elseif ($h && $h->status === 'rejected') {
+                    $st = ['Late upload - rejected', 'muted'];
                 } elseif ($h && $h->status === 'punched') {
                     $st = ['Punched '.\Carbon\Carbon::parse($h->punched_at)->format('d-m-Y H:i'), 'done'];
                 } elseif ($h && $h->status === 'to_verify') {
@@ -106,16 +115,17 @@ class LateOdometerController extends Controller
                     $st = ['Already '.strtolower((string) $c->ClaimStatus), 'muted'];
                 }
                 $details[] = ['exp' => (int) $c->ExpId, 'travel' => \Carbon\Carbon::parse($c->BillDate)->format('d-M-Y'), 'upload' => \Carbon\Carbon::parse($c->CrDate)->format('d-M-Y'),
-                    'days' => (int) $c->gap, 'km' => (int) round((float) $c->TotKm), 'status' => $st[0], 'tone' => $st[1], 'error' => $h && $h->status === 'pending' ? $h->last_error : null];
+                    'days' => (int) $c->gap, 'km' => (int) round((float) $c->TotKm), 'status' => $st[0], 'tone' => $st[1],
+                    'error' => $h && $h->status === 'pending' && $appr !== 'P' ? $h->last_error : null];
             }
             $rows[] = ['emp' => (int) $eid, 'code' => $p->EmpCode ?? $eid, 'name' => $p ? preg_replace('/\s+/', ' ', $p->name) : 'Employee '.$eid,
                 'dept' => $first->grp === 'scm' ? 'Supply Chain'.(($depts[(int) $first->DepartmentId] ?? '') ? ' - '.$depts[(int) $first->DepartmentId] : '') : ($depts[(int) $first->DepartmentId] ?? '-'),
-                'total' => $list->count(), 'b' => $b, 'pending' => $pending, 'details' => $details];
+                'total' => $list->count(), 'b' => $b, 'pending' => $pending, 'waiting' => $waiting, 'details' => $details];
         }
         // most late uploads on top
         usort($rows, fn ($a, $b) => [$b['total'], $b['pending']] <=> [$a['total'], $a['pending']] ?: strcmp($a['name'], $b['name']));
         $cards = ['employees' => $scoped->pluck('CrBy')->unique()->count(), 'late_employees' => count($rows), 'late_uploads' => $late->count(),
-            'pending' => array_sum(array_column($rows, 'pending'))];
+            'pending' => array_sum(array_column($rows, 'pending')), 'waiting' => array_sum(array_column($rows, 'waiting'))];
 
         return [$cards, $rows, $employeeList];
     }

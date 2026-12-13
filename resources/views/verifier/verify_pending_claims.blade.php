@@ -344,6 +344,14 @@
 @endsection
 @push('styles')
     <style>
+        /* Point 102 (13 Dec 2026): file switcher in the File column */
+        .vf-files { display: inline-flex; flex-direction: column; align-items: center; gap: 2px; }
+        .vf-nav { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+        .vf-nav button { border: 1px solid #94a3b8; background: #fff; color: #0f172a; border-radius: 4px; width: 26px; height: 22px; line-height: 1; font-size: 16px; padding: 0; }
+        .vf-nav button:hover:not(:disabled) { background: #e2e8f0; }
+        .vf-nav button:disabled { opacity: .4; cursor: default; }
+        .vf-nav button:focus-visible { outline: 2px solid #2563eb; outline-offset: 1px; }
+        .vf-count { min-width: 28px; text-align: center; color: #334155; font-variant-numeric: tabular-nums; }
         #pendingClaimsTable thead th {
             text-align: center !important;
         }
@@ -1783,6 +1791,18 @@
             $(document).off("click", ".zoom-verify-img").on("click", ".zoom-verify-img", function () {
                 $(".zoom-verify-img").not(this).removeClass("zoomed");
                 $(this).toggleClass("zoomed");
+            });
+            // Point 102 (13 Dec 2026): < > and 1/2 between the files of a claim, in the File column
+            $(document).off("click", ".vf-prev, .vf-next").on("click", ".vf-prev, .vf-next", function (e) {
+                e.preventDefault(); e.stopPropagation();
+                const $w = $(this).closest(".vf-files"), $f = $w.children(".vf-file"), n = $f.length;
+                let i = Number($w.attr("data-i") || 0) + ($(this).hasClass("vf-next") ? 1 : -1);
+                i = Math.max(0, Math.min(n - 1, i));
+                $f.find(".zoom-verify-img").removeClass("zoomed");
+                $f.attr("hidden", true).eq(i).removeAttr("hidden");
+                $w.attr("data-i", i).find(".vf-count").text((i + 1) + "/" + n);
+                $w.find(".vf-prev").prop("disabled", i === 0);
+                $w.find(".vf-next").prop("disabled", i === n - 1);
             });
 
             $('#viewClaimsModal').on('hidden.bs.modal', function () {

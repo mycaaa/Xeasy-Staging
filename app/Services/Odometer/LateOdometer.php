@@ -64,6 +64,7 @@ class LateOdometer
     {
         self::$settings = null;
         self::$scmIds = [];
+        self::$deptDays = [];
     }
 
     public static function effectiveDate(): ?string
@@ -101,16 +102,62 @@ class LateOdometer
         return self::$scmIds = $ids ?: [2];
     }
 
+    private static array $deptDays = [];
+
+    /**
+     * Point 99 (13 Dec 2026): department-wise permitted upload days from Odometer Policy & Approval Settings
+     * (odo_backdate_settings.auto_punch_days of the company's expense database, active rows only). A department set to
+     * "manual punching not required" never holds a late upload (it is punched like an in-time one). Departments
+     * without a value keep the defaults above (Supply Chain same day, others next day).
+     *
+     * @return array<int,int> department_id => allowed days
+     */
+    public static function deptDays(string $conn): array
+    {
+        if (isset(self::$deptDays[$conn])) {
+            return self::$deptDays[$conn];
+        }
+        $out = [];
+        try {
+            if (Schema::connection($conn)->hasColumn('odo_backdate_settings', 'auto_punch_days')) {
+                foreach (DB::connection($conn)->table('odo_backdate_settings')->where('is_active', 1)
+                    ->where(fn ($q) => $q->whereNotNull('auto_punch_days')->orWhere('manual_punch_required', 0))
+                    ->get(['department_id', 'auto_punch_days', 'manual_punch_required']) as $r) {
+                    $out[(int) $r->department_id] = (int) $r->manual_punch_required === 0 ? 3650 : (int) $r->auto_punch_days;
+                }
+            }
+        } catch (\Throwable $e) {
+        }
+
+        return self::$deptDays[$conn] = $out;
+    }
+
     /** SQL fragments: the department group of g (hrm_employee_general) and the allowed days for it. */
-    private static function groupSql(): array
+    private static function groupSql(?string $conn = null): array
     {
         $ids = implode(',', array_map('intval', self::scmFunctionIds()));
         $scm = "COALESCE(g.EmpFunction,0) IN ({$ids})";
+        $byDept = '';
+        foreach ($conn ? self::deptDays($conn) : [] as $dept => $days) {
+            $byDept .= ' WHEN g.DepartmentId = '.(int) $dept.' THEN '.(int) $days;
+        }
 
         return [
             "CASE WHEN {$scm} THEN 'scm' ELSE 'other' END",
-            "CASE WHEN {$scm} THEN ".self::allowedDays('scm').' ELSE '.self::allowedDays('other').' END',
+            "CASE{$byDept} WHEN {$scm} THEN ".self::allowedDays('scm').' ELSE '.self::allowedDays('other').' END',
         ];
+    }
+
+    private static array $bdCol = [];
+
+    /** Does the year table have the back-dated (late-upload) approval column? */
+    public static function hasApprovalCol(string $conn, int $yearId): bool
+    {
+        try {
+            return self::$bdCol["{$conn}|{$yearId}"] ??= Schema::connection($conn)->hasColumn("y{$yearId}_expenseclaims", 'Backdate_Odometer_Status');
+        } catch (\Throwable $e) {
+            return false;
+        }
     }
 
     /**
@@ -119,7 +166,7 @@ class LateOdometer
      */
     public static function claims(string $conn, int $yearId, ?int $month = null, ?array $expIds = null, bool $lateOnly = true, ?string $uploadedFrom = null)
     {
-        [$grp, $allowed] = self::groupSql();
+        [$grp, $allowed] = self::groupSql($conn);
         $q = DB::connection($conn)->table("y{$yearId}_expenseclaims as e")
             ->leftJoin(self::hrims().'.hrm_employee_general as g', 'g.EmployeeID', '=', 'e.CrBy')
             ->where('e.ClaimId', 7)
@@ -130,7 +177,9 @@ class LateOdometer
             ->when($expIds !== null, fn ($w) => $w->whereIn('e.ExpId', array_map('intval', $expIds)))
             ->when($uploadedFrom, fn ($w) => $w->where('e.CrDate', '>=', $uploadedFrom))
             ->select(['e.ExpId', 'e.CrBy', 'e.BillDate', 'e.CrDate', 'e.ClaimStatus', 'e.v_verify', 'e.odomtr_opening', 'e.odomtr_closing', 'e.TotKm',
-                'g.DepartmentId', DB::raw('DATEDIFF(e.CrDate, e.BillDate) as gap'), DB::raw("{$grp} as grp"), DB::raw("{$allowed} as allowed")]);
+                'g.DepartmentId', DB::raw('DATEDIFF(e.CrDate, e.BillDate) as gap'), DB::raw("{$grp} as grp"), DB::raw("{$allowed} as allowed"),
+                // point 99: late-upload approval status (P pending, A approved, R rejected) where the table has it
+                self::hasApprovalCol($conn, $yearId) ? 'e.Backdate_Odometer_Status as approval' : DB::raw('NULL as approval')]);
         if ($lateOnly) {
             $q->whereRaw("DATEDIFF(e.CrDate, e.BillDate) > {$allowed}");
         }
@@ -167,6 +216,15 @@ class LateOdometer
                 if ($row) {
                     if ($row->status === 'pending' && ($row->uploaded_on !== $data['uploaded_on'] || (int) $row->days_late !== $data['days_late'])) {
                         $home->table('odo_late_uploads')->where('id', $row->id)->update($data);
+                    }
+                    // point 103 (13 Dec 2026): an entry Punch All sent to Verify (Running Km) only because its late-upload
+                    // approval was still pending comes back here (not punched yet) - after approval it is punched with
+                    // Punch All like the others, instead of waiting in Verify (Running Km) for individual verification
+                    if ((($row->status === 'to_verify' && str_starts_with((string) $row->last_error, 'back-dated odometer approval'))
+                            || ($row->status === 'rejected' && strtoupper((string) ($c->approval ?? '')) === 'A'))
+                        && strtoupper((string) ($c->v_verify ?? '')) !== 'Y' && in_array((string) $c->ClaimStatus, ['Draft', 'Submitted', 'Saved', 'Pending', ''], true)) {
+                        $home->table('odo_late_uploads')->where('id', $row->id)->update(['status' => 'pending', 'punched_by' => null, 'punched_at' => null,
+                            'last_error' => strtoupper((string) ($c->approval ?? '')) === 'P' ? 'waiting for late-upload approval' : null] + $data);
                     }
                     continue;
                 }
@@ -220,7 +278,7 @@ class LateOdometer
             return $out;
         }
         $claims = DB::connection($conn)->table("y{$yearId}_expenseclaims")->whereIn('ExpId', $rows->pluck('exp_id')->all())
-            ->get(['ExpId', 'CrBy', 'ClaimStatus', 'v_verify'])->keyBy('ExpId');
+            ->get(array_merge(['ExpId', 'CrBy', 'ClaimStatus', 'v_verify'], self::hasApprovalCol($conn, $yearId) ? ['Backdate_Odometer_Status'] : []))->keyBy('ExpId');
         foreach ($rows as $r) {
             $c = $claims[$r->exp_id] ?? null;
             if (! $c || in_array((string) $c->ClaimStatus, ['Deactivate', 'Deactivat'], true)) {
@@ -231,6 +289,19 @@ class LateOdometer
             if (strtoupper((string) $c->v_verify) === 'Y') {
                 $home->table('odo_late_uploads')->where('id', $r->id)->update(['status' => 'not_needed', 'last_error' => 'Already verified on Verify (Running Km)', 'updated_at' => now()]);
                 $out['skipped'][(int) $r->exp_id] = 'already verified on Verify (Running Km)';
+                continue;
+            }
+            // point 99 / 103 (13 Dec 2026): a late upload that needs approval is punched only once approved - until then it
+            // stays here, pending approval (it is not sent to Verify (Running Km)); a rejected one is not punched
+            $approval = strtoupper((string) ($c->Backdate_Odometer_Status ?? ''));
+            if ($approval === 'P') {
+                $home->table('odo_late_uploads')->where('id', $r->id)->update(['last_error' => 'waiting for late-upload approval', 'updated_at' => now()]);
+                $out['failed'][(int) $r->exp_id] = 'waiting for late-upload approval';
+                continue;
+            }
+            if ($approval === 'R') {
+                $home->table('odo_late_uploads')->where('id', $r->id)->update(['status' => 'rejected', 'last_error' => 'late upload rejected by the approver', 'updated_at' => now()]);
+                $out['skipped'][(int) $r->exp_id] = 'late upload rejected by the approver';
                 continue;
             }
             if ($actorEmp > 0 && (int) $c->CrBy === $actorEmp) {

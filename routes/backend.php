@@ -254,6 +254,13 @@ Route::middleware('auth')->group(function () {
     Route::middleware('permission:menu_globle_search')->group(function () {
         Route::get('search-menu-list', [MenuController::class, 'menuList'])->name('admin.menu.list');
     });
+    // Point 99 (13 Dec 2026): Odometer Policy & Approval Settings - look (odo_policy_view / general settings), change
+    // (Finance Super Admin: checked in the controller)
+    Route::middleware('permission:general_settings|odo_policy_view|odo_policy_edit')->group(function () {
+        Route::get('odo-policy', [\App\Http\Controllers\admin\OdoPolicyController::class, 'index'])->name('odo.policy');
+        Route::post('odo-policy/defaults', [\App\Http\Controllers\admin\OdoPolicyController::class, 'saveDefaults'])->middleware('throttle:30,1')->name('odo.policy.defaults');
+        Route::post('odo-policy/{department}', [\App\Http\Controllers\admin\OdoPolicyController::class, 'save'])->whereNumber('department')->middleware('throttle:60,1')->name('odo.policy.save');
+    });
     // Settings Management
     // Routes for general, company, and theme settings
     Route::middleware('permission:general_settings')->group(function () {

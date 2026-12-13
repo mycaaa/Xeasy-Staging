@@ -426,7 +426,7 @@ $totalFinance = 0;
 
 
         function updateTotals() {
-            $('#totalAmount').val(numberFormat(sumInputs('.claim')));
+            $('#totalAmount').val(numberFormat(sumInputs('.claim'))); window.syncFilledAmt && window.syncFilledAmt();   // point 100
             $('#totalVerified').val(numberFormat(sumInputs('.verified')));
             $('#totalApproved').val(numberFormat(sumInputs('.approved')));
             $('#totalFinance').val(numberFormat(sumInputs('.finance')));

@@ -487,8 +487,17 @@ $(document).ready(function () {
         input.files = dt.files;
     }
 
+    // Point 100 (13 Dec 2026): the read-only "Filled Amount" box follows the total being punched (head-wise amounts
+    // summed into Total Amount were not shown there until the claim was saved)
+    window.syncFilledAmt = function () {
+        const v = ($("#totalAmount").val() || "").toString();
+        if (v !== "") $(".js-filled-amt").val(v);
+    };
+    $(document).on("input change", "#totalAmount", function () { window.syncFilledAmt(); });
+
     window.updateTotals = function () {
         $("#totalAmount").val(numberFormat(sumInputs(".claim")));
+        window.syncFilledAmt();
         $("#totalVerified").val(numberFormat(sumInputs(".verified")));
         $("#totalApproved").val(numberFormat(sumInputs(".approved")));
         $("#totalFinance").val(numberFormat(sumInputs(".finance")));

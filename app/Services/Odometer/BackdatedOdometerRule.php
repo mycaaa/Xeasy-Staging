@@ -44,8 +44,11 @@ class BackdatedOdometerRule
             $allowedDepts = DB::connection('hrims')->table('core_departments')->whereIn('department_name', $names)->pluck('id')->map(fn ($v) => (int) $v)->all();
         } catch (\Throwable $e) {
         }
+        // point 99 (13 Dec 2026): which departments need late-upload approval is set on Odometer Policy & Approval
+        // Settings (approval_required); until that column exists, the config list above decides as before
+        $byFlag = Schema::connection($conn)->hasColumn('odo_backdate_settings', 'approval_required');
         foreach (DB::connection($conn)->table('odo_backdate_settings')->where('is_active', 1)->whereNotNull('effective_date')->get() as $s) {
-            if ($names && ! in_array((int) $s->department_id, $allowedDepts, true)) {
+            if ($byFlag ? ! (int) $s->approval_required : ($names && ! in_array((int) $s->department_id, $allowedDepts, true))) {
                 continue;
             }
             $stats['departments']++;

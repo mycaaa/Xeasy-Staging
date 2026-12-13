@@ -83,7 +83,27 @@
                         </div>
                     </div>
                 </div>
-                <div class="modal-footer">
+                {{-- Point 101 (13 Dec 2026): darker action buttons with white text on the Data Punching bar (labels, sizes,
+                     order and behaviour unchanged) --}}
+                <style>
+                    #claimDetailModal .dp-action-bar { background: #eef2f7; border-top: 1px solid #cbd5e1; }
+                    #claimDetailModal .dp-action-bar .btn { color: #fff !important; font-weight: 500; }
+                    #claimDetailModal .dp-action-bar .btn-primary { background: #1e3a8a; border-color: #1e3a8a; }
+                    #claimDetailModal .dp-action-bar .btn-primary:hover { background: #172e6e; border-color: #172e6e; }
+                    #claimDetailModal .dp-action-bar .btn-success { background: #166534; border-color: #166534; }
+                    #claimDetailModal .dp-action-bar .btn-success:hover { background: #12512a; border-color: #12512a; }
+                    #claimDetailModal .dp-action-bar .btn-danger { background: #991b1b; border-color: #991b1b; }
+                    #claimDetailModal .dp-action-bar .btn-danger:hover { background: #7f1515; border-color: #7f1515; }
+                    #claimDetailModal .dp-action-bar .btn-warning { background: #a16207; border-color: #a16207; }
+                    #claimDetailModal .dp-action-bar .btn-warning:hover { background: #854d0e; border-color: #854d0e; }
+                    #claimDetailModal .dp-action-bar .btn-info { background: #155e75; border-color: #155e75; }
+                    #claimDetailModal .dp-action-bar .btn-info:hover { background: #134e5e; border-color: #134e5e; }
+                    #claimDetailModal .dp-action-bar .btn-secondary { background: #374151; border-color: #374151; }
+                    #claimDetailModal .dp-action-bar .btn-secondary:hover { background: #1f2937; border-color: #1f2937; }
+                    #claimDetailModal .dp-action-bar .btn:disabled { opacity: .55; }
+                    #claimDetailModal .dp-action-bar .btn:focus-visible { outline: 2px solid #0f172a; outline-offset: 2px; box-shadow: none; }
+                </style>
+                <div class="modal-footer dp-action-bar">
                     <button type="button" class="btn btn-sm btn-primary" id="prevBtn">
                         <i class="ri-arrow-left-line me-1"></i>Previous
                     </button>

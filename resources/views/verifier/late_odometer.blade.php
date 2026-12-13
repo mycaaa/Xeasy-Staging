@@ -33,12 +33,17 @@
     .lo .st-pend { background:var(--lo-orange); color:#9a4b00; }
     .lo .st-done { background:var(--lo-green); color:#166534; }
     .lo .st-muted { background:var(--lo-grey); color:#5b6b85; }
+    .lo .st-wait { background:#fde8e8; color:#9b1c1c; }   /* point 99: late upload pending approval */
     .lo .rule { font-size:12px; color:#5b6b85; }
 </style>
 <div class="page-content lo"><div class="container-fluid">
     <div class="mb-3">
         <h4>Late Odometer – Pending Manual Punching</h4>
-        <div class="lo-sub">Review, analyse and manually punch late odometer uploads based on department-wise upload timelines.</div>
+        <div class="lo-sub">Review, analyse and manually punch late odometer uploads based on department-wise upload timelines.
+            @if (\Illuminate\Support\Facades\Route::has('odo.policy') && auth()->user() && (auth()->user()->can('odo_policy_view') || auth()->user()->can('odo_policy_edit') || auth()->user()->can('general_settings')))
+                <a href="{{ route('odo.policy') }}" class="ms-1">Department timelines and approvals</a>
+            @endif
+        </div>
         <div class="rule mt-1">Supply Chain: same-day upload. Other departments: same day or next day. Uploads in time with no odometer issue are punched by the system. Later uploads are not punched automatically; they wait here (not on Verify Running Km) from {{ $settings && $settings->effective_date ? \Carbon\Carbon::parse($settings->effective_date)->format('d-m-Y') : '-' }}. Days late = upload date − odometer date.</div>
     </div>
 
@@ -86,7 +91,7 @@
     <div class="row g-3 mb-3">
         <div class="col-md-4"><div class="lo-card c1"><div class="ic"><i class="ri-group-line"></i></div><div><div class="n">{{ number_format($cards['employees']) }}</div><div class="t">Total Employees <span class="text-muted">(with odometer entries in {{ $months[$month] }})</span></div></div></div></div>
         <div class="col-md-4"><div class="lo-card c2"><div class="ic"><i class="ri-alert-line"></i></div><div><div class="n">{{ number_format($cards['late_employees']) }}</div><div class="t">Employees with Late Uploads</div></div></div></div>
-        <div class="col-md-4"><div class="lo-card c3"><div class="ic"><i class="ri-time-line"></i></div><div><div class="n">{{ number_format($cards['late_uploads']) }}</div><div class="t">Total Late Uploads <span class="text-muted">({{ number_format($cards['pending']) }} pending manual punch)</span></div></div></div></div>
+        <div class="col-md-4"><div class="lo-card c3"><div class="ic"><i class="ri-time-line"></i></div><div><div class="n">{{ number_format($cards['late_uploads']) }}</div><div class="t">Total Late Uploads <span class="text-muted">({{ number_format($cards['pending']) }} pending manual punch{{ ! empty($cards['waiting']) ? ', '.number_format($cards['waiting']).' pending approval' : '' }})</span></div></div></div></div>
     </div>
 
     <div class="d-flex align-items-center gap-2 mb-2">
@@ -118,6 +123,8 @@
                     <td class="text-nowrap">
                         @if ($r['pending'])
                             <button type="button" class="btn btn-sm btn-lo lo-punch" data-emp="{{ $r['emp'] }}" data-name="{{ $r['name'] }}" data-n="{{ $r['pending'] }}"><i class="ri-checkbox-circle-line"></i> Punch All ({{ $r['pending'] }})</button>
+                        @elseif (! empty($r['waiting']))
+                            <span class="st st-wait">{{ $r['waiting'] }} pending approval</span>
                         @else
                             <span class="st st-muted">Nothing pending</span>
                         @endif

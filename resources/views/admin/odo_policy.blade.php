@@ -1,0 +1,186 @@
+{{-- Point 99 (13 Dec 2026): Odometer Policy & Approval Settings - see App\Http\Controllers\admin\OdoPolicyController --}}
+@extends('layouts.app')
+@section('content')
+<style>
+    .op { --op-navy:#173B70; --op-line:#dfe4ee; --op-soft:#f5f8fc; }
+    .op h4 { color:var(--op-navy); font-weight:700; margin:0; }
+    .op .op-sub { color:#5b6b85; font-size:13px; max-width:78ch; }
+    .op .op-box { background:#fff; border:1px solid var(--op-line); border-radius:10px; }
+    .op table { font-size:13px; margin:0; }
+    .op thead th { background:#eaf2ff; color:var(--op-navy); font-weight:600; vertical-align:bottom; white-space:nowrap; border-bottom:1px solid #cfe0fb; }
+    .op thead th small { display:block; font-weight:400; color:#5b6b85; white-space:normal; }
+    .op td { vertical-align:middle; border-color:#eef1f6; }
+    .op td input[type=number] { width:76px; }
+    .op td input[type=date] { width:140px; }
+    .op td select { min-width:210px; }
+    .op tr.op-off td:not(:first-child):not(:last-child) { opacity:.55; }
+    .op tr.op-dirty { background:#fffbea; }
+    .op .op-name { font-weight:600; color:#1f2d45; }
+    .op .op-tag { display:inline-block; font-size:11px; padding:1px 7px; border-radius:9px; background:#e8f7ef; color:#166534; margin-left:4px; }
+    .op .op-hist td { font-size:12px; }
+    .op .form-switch .form-check-input { width:2.2em; }
+</style>
+<div class="page-content"><div class="container-fluid op">
+    <div class="d-flex flex-wrap justify-content-between align-items-end gap-2 mb-3">
+        <div>
+            <h4><i class="ri-dashboard-3-line me-1"></i>Odometer Policy &amp; Approval Settings</h4>
+            <div class="op-sub mt-1">
+                Per department: how many days after the travel date an odometer may be uploaded and still be punched by the system, whether a later upload needs approval (and after how many days, by whom), and whether it waits for manual punching on Late Odometer – Pending Manual Punching.
+                Employees can always upload while the month is open. Changes apply to uploads from the effective date; entries already flagged or punched keep their status.
+            </div>
+        </div>
+        <a class="btn btn-sm btn-outline-primary" href="{{ url('verifier/late-odometer') }}"><i class="ri-timer-line"></i> Late Odometer – Pending Manual Punching</a>
+    </div>
+    @unless ($canEdit)
+        <div class="alert alert-info py-2 small">View only – only Finance Super Admin can change these settings.</div>
+    @endunless
+
+    <div class="op-box p-3 mb-3">
+        <div class="fw-semibold mb-2" style="color:#173B70">Default permitted upload days <span class="small text-muted fw-normal">(departments without their own setting below)</span></div>
+        <form id="opDefaults" class="d-flex flex-wrap align-items-end gap-3">
+            <div><label class="form-label small mb-1" for="opScm">Supply Chain <span class="text-muted">(HR function: {{ $scmFunctions }})</span></label>
+                <div class="input-group input-group-sm" style="width:150px"><input type="number" min="0" max="30" class="form-control" id="opScm" name="scm_allowed_days" value="{{ (int) ($late->scm_allowed_days ?? 0) }}" @disabled(! $canEdit)><span class="input-group-text">days</span></div></div>
+            <div><label class="form-label small mb-1" for="opOther">Other departments</label>
+                <div class="input-group input-group-sm" style="width:150px"><input type="number" min="0" max="30" class="form-control" id="opOther" name="other_allowed_days" value="{{ (int) ($late->other_allowed_days ?? 1) }}" @disabled(! $canEdit)><span class="input-group-text">days</span></div></div>
+            <div class="small text-muted pb-1">0 = same day, 1 = next day.</div>
+            @if ($canEdit)<button type="submit" class="btn btn-sm btn-primary">Save defaults</button>@endif
+        </form>
+    </div>
+
+    <div class="op-box mb-3">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 p-2 border-bottom">
+            <div class="fw-semibold ps-1" style="color:#173B70">Department-wise settings</div>
+            <div class="d-flex gap-2 align-items-center">
+                <label class="small text-muted" for="opFind">Find</label>
+                <input id="opFind" class="form-control form-control-sm" style="width:220px" placeholder="Department name">
+                <div class="form-check form-check-inline small mb-0"><input class="form-check-input" type="checkbox" id="opOnlySet"><label class="form-check-label" for="opOnlySet">Only departments with a setting</label></div>
+            </div>
+        </div>
+        <div class="table-responsive">
+            <table class="table table-sm align-middle">
+                <thead><tr>
+                    <th>Department</th>
+                    <th>Permitted upload<small>days after travel date; blank = default</small></th>
+                    <th>Late upload approval<small>required?</small></th>
+                    <th>Approval needed after<small>days from travel date</small></th>
+                    <th>Approval authority</th>
+                    <th>Manual punching<small>late uploads wait for Punch All</small></th>
+                    <th>Status</th>
+                    <th>Effective from</th>
+                    <th></th>
+                </tr></thead>
+                <tbody>
+                @foreach ($departments as $d)
+                    @php $s = $settings[$d->id] ?? null; @endphp
+                    <tr data-dept="{{ $d->id }}" data-name="{{ strtolower($d->department_name) }}" data-set="{{ $s ? 1 : 0 }}" class="{{ $s && (int) $s->is_active ? '' : 'op-off' }}">
+                        <td class="op-name">{{ $d->department_name }}@if ($s && (int) $s->is_active && (int) ($s->approval_required ?? 0))<span class="op-tag">approval</span>@endif</td>
+                        <td><input type="number" min="0" max="30" class="form-control form-control-sm" name="auto_punch_days" value="{{ $s->auto_punch_days ?? '' }}" placeholder="default" aria-label="Permitted upload days for {{ $d->department_name }}" @disabled(! $canEdit)></td>
+                        <td><div class="form-check form-switch m-0"><input class="form-check-input" type="checkbox" name="approval_required" value="1" @checked($s && (int) ($s->approval_required ?? 0)) aria-label="Late upload approval required for {{ $d->department_name }}" @disabled(! $canEdit)></div></td>
+                        <td><input type="number" min="0" max="60" class="form-control form-control-sm" name="delayed_day" value="{{ $s->delayed_day ?? '' }}" aria-label="Approval needed after days for {{ $d->department_name }}" @disabled(! $canEdit)></td>
+                        <td><select class="form-select form-select-sm" name="approval_type" aria-label="Approval authority for {{ $d->department_name }}" @disabled(! $canEdit)>
+                            <option value="">—</option>
+                            @foreach ($approvers as $k => $l)<option value="{{ $k }}" @selected(($s->approval_type ?? '') === $k)>{{ $l }}</option>@endforeach
+                        </select></td>
+                        <td><div class="form-check form-switch m-0"><input class="form-check-input" type="checkbox" name="manual_punch_required" value="1" @checked(! $s || (int) ($s->manual_punch_required ?? 1)) aria-label="Manual punching required for {{ $d->department_name }}" @disabled(! $canEdit)></div></td>
+                        <td><select class="form-select form-select-sm" name="is_active" style="min-width:100px" aria-label="Status for {{ $d->department_name }}" @disabled(! $canEdit)>
+                            <option value="1" @selected($s && (int) $s->is_active)>Active</option><option value="0" @selected(! $s || ! (int) $s->is_active)>Inactive</option>
+                        </select></td>
+                        <td><input type="date" class="form-control form-control-sm" name="effective_date" value="{{ $s && $s->effective_date ? substr((string) $s->effective_date, 0, 10) : '' }}" aria-label="Effective date for {{ $d->department_name }}" @disabled(! $canEdit)></td>
+                        <td class="text-nowrap">@if ($canEdit)<button type="button" class="btn btn-sm btn-primary op-save" disabled>Save</button> <button type="button" class="btn btn-sm btn-light op-cancel" disabled>Cancel</button>@endif</td>
+                    </tr>
+                @endforeach
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="op-box">
+        <div class="fw-semibold p-2 ps-3 border-bottom" style="color:#173B70">Change history <span class="small text-muted fw-normal">(latest on top)</span></div>
+        <div class="table-responsive" style="max-height:360px">
+            <table class="table table-sm op-hist">
+                <thead><tr><th>Changed on</th><th>Department</th><th>Setting</th><th>Old value</th><th>New value</th><th>Effective from</th><th>Changed by</th></tr></thead>
+                <tbody>
+                @php
+                    $labels = ['auto_punch_days' => 'Permitted upload days', 'approval_required' => 'Approval required', 'delayed_day' => 'Approval needed after (days)',
+                        'approval_type' => 'Approval authority', 'manual_punch_required' => 'Manual punching', 'is_active' => 'Status', 'effective_date' => 'Effective from'];
+                    $show = function ($f, $v) use ($approvers) {
+                        if ($v === null || $v === '') return $f === 'auto_punch_days' ? 'default' : '—';
+                        if (in_array($f, ['approval_required', 'manual_punch_required'], true)) return (int) $v ? 'Yes' : 'No';
+                        if ($f === 'is_active') return (int) $v ? 'Active' : 'Inactive';
+                        if ($f === 'approval_type') return $approvers[$v] ?? $v;
+                        return $v;
+                    };
+                @endphp
+                @forelse ($history as $h)
+                    <tr><td class="text-nowrap">{{ \Carbon\Carbon::parse($h->created_at)->format('d-m-Y H:i') }}</td><td>{{ $h->department_name }}</td><td>{{ $labels[$h->field] ?? $h->field }}</td>
+                        <td>{{ $show($h->field, $h->old_value) }}</td><td>{{ $show($h->field, $h->new_value) }}</td>
+                        <td class="text-nowrap">{{ $h->effective_date ? \Carbon\Carbon::parse($h->effective_date)->format('d-m-Y') : '' }}</td><td>{{ $h->changed_by_name }}</td></tr>
+                @empty
+                    <tr><td colspan="7" class="text-muted text-center py-3">No changes yet.</td></tr>
+                @endforelse
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div></div>
+@endsection
+@push('scripts')
+<script>
+$(function () {
+    const CSRF = $('meta[name="csrf-token"]').attr('content');
+    const SAVE = @json(url('odo-policy')) + '/';
+    const val = $tr => ({
+        auto_punch_days: $tr.find('[name=auto_punch_days]').val(),
+        approval_required: $tr.find('[name=approval_required]').is(':checked') ? 1 : 0,
+        delayed_day: $tr.find('[name=delayed_day]').val(),
+        approval_type: $tr.find('[name=approval_type]').val(),
+        manual_punch_required: $tr.find('[name=manual_punch_required]').is(':checked') ? 1 : 0,
+        is_active: $tr.find('[name=is_active]').val(),
+        effective_date: $tr.find('[name=effective_date]').val(),
+    });
+    $('tr[data-dept]').each(function () { $(this).data('orig', JSON.stringify(val($(this)))); });
+    const mark = $tr => {
+        const dirty = JSON.stringify(val($tr)) !== $tr.data('orig');
+        $tr.toggleClass('op-dirty', dirty).find('.op-save, .op-cancel').prop('disabled', !dirty);
+    };
+    $(document).on('input change', 'tr[data-dept] :input', function () {
+        const $tr = $(this).closest('tr');
+        // switching approval on needs an approver and a threshold; switching the row on needs a date
+        if (this.name === 'approval_required' && this.checked) {
+            if (!$tr.find('[name=approval_type]').val()) $tr.find('[name=approval_type]').val('hod_level');
+            if ($tr.find('[name=delayed_day]').val() === '') $tr.find('[name=delayed_day]').val(3);
+        }
+        if (this.name === 'is_active' && this.value === '1' && !$tr.find('[name=effective_date]').val()) $tr.find('[name=effective_date]').val(new Date().toISOString().slice(0, 10));
+        mark($tr);
+    });
+    $(document).on('click', '.op-cancel', function () {
+        const $tr = $(this).closest('tr'), o = JSON.parse($tr.data('orig'));
+        Object.entries(o).forEach(([k, v]) => {
+            const $i = $tr.find('[name=' + k + ']');
+            $i.is(':checkbox') ? $i.prop('checked', Number(v) === 1) : $i.val(v);
+        });
+        mark($tr);
+    });
+    $(document).on('click', '.op-save', function () {
+        const $tr = $(this).closest('tr'), $b = $(this).prop('disabled', true).text('Saving…');
+        $.ajax({url: SAVE + $tr.data('dept'), method: 'POST', data: val($tr), headers: {'X-CSRF-TOKEN': CSRF, Accept: 'application/json'}})
+            .done(r => { Swal.fire({icon: 'success', title: 'Saved', text: r.message}).then(() => location.reload()); })
+            .fail(x => { Swal.fire('Not saved', (x.responseJSON && (Object.values(x.responseJSON.errors || {}).flat().join(' ') || x.responseJSON.message)) || 'Please try again.', 'error'); $b.prop('disabled', false).text('Save'); });
+    });
+    $('#opDefaults').on('submit', function (e) {
+        e.preventDefault();
+        $.ajax({url: @json(route('odo.policy.defaults')), method: 'POST', data: $(this).serialize(), headers: {'X-CSRF-TOKEN': CSRF, Accept: 'application/json'}})
+            .done(r => Swal.fire({icon: 'success', title: 'Saved', text: r.message}).then(() => location.reload()))
+            .fail(x => Swal.fire('Not saved', (x.responseJSON && (Object.values(x.responseJSON.errors || {}).flat().join(' ') || x.responseJSON.message)) || 'Please try again.', 'error'));
+    });
+    const filter = () => {
+        const q = $('#opFind').val().toLowerCase().trim(), only = $('#opOnlySet').is(':checked');
+        $('tr[data-dept]').each(function () {
+            const $t = $(this);
+            $t.toggle((!q || $t.data('name').includes(q)) && (!only || $t.data('set') === 1));
+        });
+    };
+    $('#opFind').on('input', filter); $('#opOnlySet').on('change', filter);
+});
+</script>
+@endpush

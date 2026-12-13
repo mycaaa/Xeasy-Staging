@@ -320,7 +320,7 @@
             let rate = parseFloat($("#rate_per_km").val()) || 0;
 
             if (km > 0 && rate > 0) {
-                $("#totalAmount").val((km * rate).toFixed(2));
+                $("#totalAmount").val((km * rate).toFixed(2)); window.syncFilledAmt && window.syncFilledAmt();   // point 100
             } else {
                 $("#totalAmount").val("");
             }

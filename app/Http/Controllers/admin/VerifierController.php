@@ -3700,28 +3700,50 @@ class VerifierController extends Controller
         }
     }
 
+    /**
+     * Point 102 (13 Dec 2026): every file of the claim in the File column - the first shows (as before) and, when
+     * there are more (e.g. opening and closing odometer), < > arrows and a 1/2 counter switch between them in place.
+     * The click-to-zoom on each photo is unchanged; one file shows exactly as before (no arrows).
+     */
     private function getFilePreview($expId, $yearId, $empId)
     {
-        $upload = DB::connection(session('expense_connection'))->table("y{$yearId}_claimuploads")->where('ExpId', $expId)->first(['FileName']);
-        if (!$upload || empty($upload->FileName)) {
+        $uploads = DB::connection(session('expense_connection'))->table("y{$yearId}_claimuploads")->where('ExpId', $expId)
+            ->where('FileName', '!=', '')->orderBy('UploadSequence')->orderBy('cuId')->get(['FileName']);
+        if ($uploads->isEmpty()) {
             return '<span class="text-muted"></span>';
         }
-        $fileName = $upload->FileName;
         $basePath = $this->getExpenseBasePath();
         $backupFolder = $this->getBackupFolder();
-        $path = "{$basePath}/{$yearId}/{$empId}/{$fileName}";
-        $url = $this->getS3Url($path);
-        if (!$url) {
-            $url = "https://vnragro.com/File_Bkp/{$backupFolder}/{$yearId}/{$empId}/" . rawurlencode($fileName);
+        $items = [];
+        foreach ($uploads as $upload) {
+            $fileName = $upload->FileName;
+            $url = $this->getS3Url("{$basePath}/{$yearId}/{$empId}/{$fileName}");
+            if (!$url) {
+                $url = "https://vnragro.com/File_Bkp/{$backupFolder}/{$yearId}/{$empId}/" . rawurlencode($fileName);
+            }
+            $u = htmlspecialchars($url);
+            $ext = strtolower(pathinfo($fileName, PATHINFO_EXTENSION));
+            if (in_array($ext, ['jpg', 'jpeg', 'png', 'gif', 'bmp', 'webp'])) {
+                $items[] = '<img style="width:150px;height:80px;" src="' . $u . '" alt="Bill / odometer photo" class="rounded-sm zoom-verify-img" onclick="viewFullImage(\'' . $u . '\')">';
+            } elseif (in_array($ext, ['pdf', 'doc', 'docx'])) {
+                $items[] = '<a href="' . $u . '" target="_blank" rel="noopener" class="btn btn-sm btn-primary" title="Open the file"><i class="ri-file-line"></i></a>';
+            } else {
+                $items[] = '<a href="' . $u . '" target="_blank" rel="noopener">File</a>';
+            }
         }
-        $ext = strtolower(pathinfo($fileName, PATHINFO_EXTENSION));
-        if (in_array($ext, ['jpg', 'jpeg', 'png', 'gif', 'bmp', 'webp'])) {
-            return '<img style="width:150px;height:80px;" src="' . htmlspecialchars($url) . '" class="rounded-sm zoom-verify-img" onclick="viewFullImage(\'' . htmlspecialchars($url) . '\')">';
-        } elseif (in_array($ext, ['pdf', 'doc', 'docx'])) {
-            return '<a href="' . htmlspecialchars($url) . '" target="_blank" class="btn btn-sm btn-primary"><i class="ri-file-line"></i></a>';
+        if (count($items) === 1) {
+            return $items[0];
         }
+        $n = count($items);
+        $html = '<div class="vf-files" data-i="0">';
+        foreach ($items as $i => $item) {
+            $html .= '<div class="vf-file"' . ($i ? ' hidden' : '') . '>' . $item . '</div>';
+        }
+        $html .= '<div class="vf-nav"><button type="button" class="vf-prev" aria-label="Previous file" disabled>&lsaquo;</button>'
+            . '<span class="vf-count" aria-live="polite">1/' . $n . '</span>'
+            . '<button type="button" class="vf-next" aria-label="Next file">&rsaquo;</button></div></div>';
 
-        return '<a href="' . htmlspecialchars($url) . '" target="_blank">File</a>';
+        return $html;
     }
 
     private function getWithDriverBadge($claim)

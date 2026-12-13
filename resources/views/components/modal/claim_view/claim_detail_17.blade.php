@@ -605,7 +605,7 @@
                     <tr>
                         <th colspan="3" class="text-end">Filled Amount (₹):</th>
                         <th colspan="2">
-                            <input type="text" class="form-control" readonly value="{{ $expense_detail->punching_data->FilledTAmt ?? $expense_detail->FilledTAmt ?? '' }}" />
+                            <input type="text" class="form-control js-filled-amt" readonly value="{{ $expense_detail->punching_data->FilledTAmt ?? $expense_detail->FilledTAmt ?? '' }}" />
                         </th>
                     </tr>
                 </tfoot>
@@ -902,7 +902,7 @@
                 const val = parseFloat($(this).val());
                 if (!isNaN(val)) total += val;
             });
-            $("#totalAmount").val(total.toFixed(2));
+            $("#totalAmount").val(total.toFixed(2)); window.syncFilledAmt && window.syncFilledAmt();   // point 100
         }
 
         function updateSerialNumbers() {
