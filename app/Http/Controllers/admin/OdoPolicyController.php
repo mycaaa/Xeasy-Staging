@@ -122,10 +122,11 @@ class OdoPolicyController extends Controller
             return response()->json(['success' => true, 'message' => 'Nothing changed.']);
         }
         $user = auth()->user();
-        $db->transaction(function () use ($db, $old, $departmentId, $new, $changes, $name, $user) {
-            $row = $new + ['updated_by' => $user->id, 'updated_at' => now()];
+        $cols = array_flip(Schema::connection($conn)->getColumnListing('odo_backdate_settings'));
+        $db->transaction(function () use ($db, $old, $departmentId, $new, $changes, $name, $user, $cols) {
+            $row = array_intersect_key($new + ['updated_by' => $user->id, 'updated_at' => now()], $cols);
             $old ? $db->table('odo_backdate_settings')->where('department_id', $departmentId)->update($row)
-                : $db->table('odo_backdate_settings')->insert($row + ['department_id' => $departmentId, 'created_at' => now()]);
+                : $db->table('odo_backdate_settings')->insert(array_intersect_key($row + ['department_id' => $departmentId, 'created_at' => now()], $cols));
             foreach ($changes as $f => [$was, $val]) {
                 $db->table('odo_policy_history')->insert(['department_id' => $departmentId, 'department_name' => $name, 'field' => $f,
                     'old_value' => $was === null ? null : mb_substr((string) $was, 0, 120), 'new_value' => $val === null ? null : mb_substr((string) $val, 0, 120),

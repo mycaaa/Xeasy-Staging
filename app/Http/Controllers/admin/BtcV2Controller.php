@@ -231,7 +231,7 @@ class BtcV2Controller extends Controller
             }
             try {
                 if (! $received) {
-                    $c->bill_source = $v['bill_source'];
+                    $c->forceFill(['bill_source' => $v['bill_source']])->save();
                     $c = $wf->act($c->fresh(), 'handover', ['remark' => trim((string) ($v['remark'] ?? ''))], $user);
 
                     return redirect()->route('btc.scanner', ['tab' => 'handed'])->with('success', "Bill scanned against {$c->case_no} and handed over; Finance confirms receipt, then it is on the Punch Screen.");
