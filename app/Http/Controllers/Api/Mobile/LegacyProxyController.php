@@ -145,6 +145,7 @@ class LegacyProxyController extends BaseMobileController
             'reject_all_odo_reading' => $this->handleRejectAllOdoReading($request),
             'approve_odo_final_submit' => $this->handleApproveOdoFinalSubmit($request),
             'show_hide_pending' => $this->handleShowHidePending($request),
+            'check_session' => $this->handleCheckSession($request),
             'get_data_runkm' => $this->handleGetDataRunKm($request),
             'update_image_data' => $this->handleUpdateImageData($request),
             'other_participant_categories', 'OtherParticipantCategories', 'other_participant_category' => $this->handleOtherParticipantCategories($request),
@@ -861,6 +862,23 @@ class LegacyProxyController extends BaseMobileController
     {
         $controller = new OdometerApprovalController();
         return $controller->handleApproveOdoFinalSubmit($request);
+    }
+
+    /**
+     * APP-SESSION-01 (15 Dec 2026): a cheap "is my login still valid?" check for the app's home screen.
+     * When another login replaced this device's token every screen got "Invalid Employee!" and the app showed
+     * empty lists ("No approved claims", "No open claims") instead of asking the user to log in again.
+     */
+    private function handleCheckSession(Request $request): JsonResponse
+    {
+        if ((int) $request->input('empid') <= 0 || (string) $request->input('tokenid', '') === '') {
+            return response()->json(['Code' => '100', 'msg' => 'Parameter Missing!']);
+        }
+        if (! $this->validateToken($request)) {
+            return response()->json(['Code' => '100', 'msg' => 'Invalid Employee!']);
+        }
+
+        return response()->json(['Code' => '300', 'msg' => 'Session valid']);
     }
 
     private function handleShowHidePending(Request $request): JsonResponse
