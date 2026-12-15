@@ -1241,6 +1241,13 @@ Route::prefix('btc')->name('btc.')->group(function () {
     Route::get('/approval', [\App\Http\Controllers\admin\BtcV2Controller::class, 'approval'])->name('approval');
     Route::post('/approval/instruct', [\App\Http\Controllers\admin\BtcV2Controller::class, 'approvalInstruct'])->middleware('throttle:30,1')->name('approval.instruct');   // BTC-PAY-02
     Route::get('/treasury', [\App\Http\Controllers\admin\BtcV2Controller::class, 'treasury'])->name('treasury');
+    // point 111 part B (16 Dec 2026): BTC Treasury as the Employee Expense Treasury
+    Route::get('/treasury/instructed', [\App\Http\Controllers\admin\BtcV2Controller::class, 'treasuryInstructed'])->name('treasury.instructed');
+    Route::post('/treasury/instructed/export', [\App\Http\Controllers\admin\BtcV2Controller::class, 'treasuryInstructedExport'])->middleware('throttle:20,1')->name('treasury.instructed.export');
+    Route::post('/treasury/instructed/verify', [\App\Http\Controllers\admin\BtcV2Controller::class, 'treasuryVerify'])->middleware('throttle:6,1')->name('treasury.instructed.verify');
+    Route::post('/treasury/instructed/settle', [\App\Http\Controllers\admin\BtcV2Controller::class, 'treasurySettle'])->middleware('throttle:30,1')->name('treasury.instructed.settle');
+    Route::post('/treasury/instructed/tds', [\App\Http\Controllers\admin\BtcV2Controller::class, 'treasuryTds'])->middleware('throttle:30,1')->name('treasury.instructed.tds');
+    Route::get('/treasury/instructed/{id}/print', [\App\Http\Controllers\admin\BtcV2Controller::class, 'treasuryPrint'])->whereNumber('id')->name('treasury.instructed.print');
     Route::post('/treasury/pay', [\App\Http\Controllers\admin\BtcV2Controller::class, 'treasuryPay'])->name('treasury.pay');
     Route::get('/treasury/export', [\App\Http\Controllers\admin\BtcV2Controller::class, 'treasuryExport'])->name('treasury.export');
     // BTC-FOCUS-01 / BTC-MATRIX-01 (20 Nov 2026, tracker items 7, 8, 9)

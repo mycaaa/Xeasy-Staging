@@ -440,6 +440,14 @@ return [
         ],
     ],
 
+    // ---- point 111 part B (16 Dec 2026): BTC Treasury as the employee payment Treasury -------------------------------------
+    // Verify Payments uses the same bank verification service as the employee payments (read from the same .env keys)
+    'treasury' => [
+        'verify_url' => env('PAYMENT_VERIFY_API_URL', ''),
+        'verify_key' => env('PAYMENT_VERIFICATION_API_KEY', ''),
+        'pmt_category' => env('BTC_FOCUS_VENDOR_PMT_CATEGORY', 'Vendor Payment'),   // Focus payment import "PMT Category" - Finance to confirm
+    ],
+
     // ---- BTC-MATRIX-01 (20 Nov 2026, same tab, item 9): payment confirmation sent to Matrix -----------------------------
     // POST {url}/verify (one) and {url}/verify-bulk (many). Off until switched on with the key in .env.
     'matrix_verify' => [

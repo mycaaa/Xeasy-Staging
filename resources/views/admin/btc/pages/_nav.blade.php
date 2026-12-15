@@ -52,7 +52,8 @@
         ['btc.punch', 'Punch Screen', 'btc.bill_upload|btc.finance', ['scanned', 'bill_submitted']],
         ['btc.verifier', 'Finance Level Verification', 'btc.verifier|btc.audit', ['extracted']],
         ['btc.approval', 'Payment Approval & Advance Adjustment', 'btc.fin_approver|btc.audit', ['focus_done', 'finance_verified']],
-        ['btc.treasury', 'Treasury Payment', 'btc.treasury|btc.audit', ['fin_approved']],
+        // point 111 part B (16 Dec 2026): the Instructed Payment List (as the Employee Expense Treasury) once DB update 0051 is in
+        [\App\Services\Btc\BtcTreasury::ready() ? 'btc.treasury.instructed' : 'btc.treasury', 'Treasury Payment', 'btc.treasury|btc.audit', ['fin_approved']],
     ];
     $pipe = array_values(array_filter($pipe, fn ($p) => $can($p[2])));
     $waiting = [];

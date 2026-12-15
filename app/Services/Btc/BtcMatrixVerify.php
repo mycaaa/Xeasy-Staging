@@ -176,7 +176,7 @@ class BtcMatrixVerify
     }
 
     /** Beneficiary account for the case (read for the call only). */
-    private function account(BtcCase $c): ?string
+    public function account(BtcCase $c): ?string   // also BtcTreasury (point 111 part B)
     {
         $clean = fn ($a) => ($a = preg_replace('/[^0-9A-Za-z]/', '', (string) $a)) !== '' && strlen($a) >= 6 ? strtoupper($a) : null;
         // 1. vendor bank verified in BTC

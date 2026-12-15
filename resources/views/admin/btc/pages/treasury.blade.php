@@ -4,6 +4,9 @@
 @php $inr = fn ($n) => number_format((float) $n, 2); @endphp
 <div class="page-content"><div class="container-fluid xe-screen btc-ui">
     @include('admin.btc.pages._nav', ['title' => $title, 'icon' => $icon, 'sub' => $sub])
+    @if (\App\Services\Btc\BtcTreasury::ready())
+        <div class="alert alert-info py-2 small">Paying vendors: use the <a href="{{ route('btc.treasury.instructed') }}">Instructed Payment List</a> (vendor-wise payment instructions, Payment Export, Verify Payments - as the employee payment Treasury). This bill-wise page stays for holds, part payments, paid bills and the Focus JV files.</div>
+    @endif
     @if (! empty($focus) || ! empty($matrix))
         {{-- BTC-FOCUS-01 / BTC-MATRIX-01 (20 Nov 2026, tracker items 7, 8, 9) --}}
         <section class="xe-section mb-2"><div class="p-2 px-3 d-flex flex-wrap gap-3 align-items-center">

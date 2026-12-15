@@ -706,6 +706,143 @@ class BtcV2Controller extends Controller
             ]);
     }
 
+    /**
+     * Point 111 part B (16 Dec 2026): BTC Treasury - Instructed Payment List as the Employee Expense Treasury screen:
+     * one vendor-wise row per payment instruction (vendor invoices / vendor advances), export status, Payment Export,
+     * Verify Payments, print of the bills behind a row. See BtcTreasury.
+     */
+    public function treasuryInstructed(Request $request)
+    {
+        $this->need('btc.treasury|btc.audit');
+        abort_unless(\App\Services\Btc\BtcTreasury::ready(), 503, 'Run the BTC database update (0051) first.');
+        $company = (int) session('company_id', 1);
+        \App\Services\Btc\BtcTreasury::sync($company);
+        $kind = $request->input('kind') === 'advance' ? 'advance' : 'invoice';
+        $status = (string) $request->input('export_filter', 'instructed');
+        $status = $status === 'all' ? '' : (array_key_exists($status, \App\Services\Btc\BtcTreasury::STATUSES) ? $status : 'instructed');
+        $q = \App\Services\Btc\BtcTreasury::list($company, $kind, $status);
+        if ($s = trim((string) $request->input('q'))) {
+            $q->where(fn ($w) => $w->where('vendor_name', 'like', "%{$s}%")->orWhere('vendor_code', 'like', "%{$s}%")->orWhere('instruction_no', 'like', "%{$s}%")->orWhere('utr_number', 'like', "%{$s}%"));
+        }
+        $rows = $q->paginate(50)->withQueryString();
+        $counts = DB::table('btc_pay_instructions')->where('company_id', $company)->where('kind', $kind)->groupBy('status')->selectRaw('status, COUNT(*) n, SUM(amount) a')->get()->keyBy('status');
+
+        return view('admin.btc.pages.treasury_instructed', ['title' => 'BTC Treasury', 'icon' => 'ri-bank-line',
+            'sub' => 'Instructed Payment List - one row per vendor and payment instruction, as the Employee Expense Treasury', 'rows' => $rows, 'kind' => $kind,
+            'status' => $status, 'counts' => $counts, 'statuses' => \App\Services\Btc\BtcTreasury::STATUSES, 'canPay' => auth()->user()->can('btc.treasury') || auth()->user()->can('btc.admin')]);
+    }
+
+    /** Payment Export: the Focus payment import file of the instructions not yet exported (then Exported). */
+    public function treasuryInstructedExport(Request $request)
+    {
+        $this->need('btc.treasury');
+        $company = (int) session('company_id', 1);
+        $kind = $request->input('kind') === 'advance' ? 'advance' : 'invoice';
+        $ids = array_filter(array_map('intval', (array) $request->input('ids', [])));
+        $list = \App\Services\Btc\BtcTreasury::list($company, $kind, 'instructed')->when($ids, fn ($q) => $q->whereIn('id', $ids))->limit(500)->get()
+            ->map(fn ($i) => \App\Services\Btc\BtcTreasury::refresh($i))->filter(fn ($i) => $i->status === 'instructed');
+        $ok = $list->filter(fn ($i) => ! \App\Services\Btc\BtcTreasury::exportProblems($i))->values();
+        $bad = $list->filter(fn ($i) => (bool) \App\Services\Btc\BtcTreasury::exportProblems($i));
+        if ($ok->isEmpty()) {
+            return back()->withErrors(['export' => $bad->isNotEmpty() ? 'Nothing exported: '.$bad->map(fn ($i) => $i->instruction_no.' - '.implode(', ', \App\Services\Btc\BtcTreasury::exportProblems($i)))->implode('; ') : 'No instruction waiting for the payment export.']);
+        }
+        $rows = \App\Services\Btc\BtcTreasury::exportRows($ok);
+        $file = 'BTC_'.($kind === 'advance' ? 'Advance' : 'Vendor').'_Payment_Export_'.now()->format('Ymd_His').'.xlsx';
+        \App\Services\Btc\BtcTreasury::markExported($ok->pluck('id')->all(), $file, auth()->user());
+        $heads = ['DocNo', 'Date', 'Time', 'CashBankAC', 'TDS JVNo', 'Narration', 'Cheque No', 'Transactiontype Code', 'Activity', 'Category', 'Region', 'Crop', 'Farm',
+            'Business Entity', 'Cost Center', 'Department', 'PMT Category', 'Business Unit', 'Location', 'State', 'Function', 'FC-Vertical', 'Sub Department', 'Zone',
+            'Account', 'Amount', 'Reference', 'Remarks', 'TDS Bill Amount', 'TDS', 'BRSUser'];   // as the employee payment export (FocusPaymentExport)
+        $sheet = fn (string $t, array $h, array $r) => new class($t, $h, $r) implements \Maatwebsite\Excel\Concerns\FromArray, \Maatwebsite\Excel\Concerns\WithHeadings, \Maatwebsite\Excel\Concerns\WithTitle
+        {
+            public function __construct(private string $t, private array $h, private array $r) {}
+
+            public function array(): array
+            {
+                return $this->r;
+            }
+
+            public function headings(): array
+            {
+                return $this->h;
+            }
+
+            public function title(): string
+            {
+                return $this->t;
+            }
+        };
+        $sheets = [$sheet('Payment Export', $heads, $rows)];
+        if ($bad->isNotEmpty()) {
+            $sheets[] = $sheet('Not exported', ['Instruction', 'Vendor', 'Amount', 'Why'], $bad->map(fn ($i) => [$i->instruction_no, $i->vendor_name, (float) $i->amount, implode(', ', \App\Services\Btc\BtcTreasury::exportProblems($i))])->values()->all());
+        }
+        $book = new class($sheets) implements \Maatwebsite\Excel\Concerns\WithMultipleSheets
+        {
+            public function __construct(private array $s) {}
+
+            public function sheets(): array
+            {
+                return $this->s;
+            }
+        };
+
+        return \Maatwebsite\Excel\Facades\Excel::download($book, $file);
+    }
+
+    /** Verify Payments: the exported / unsettled instructions checked with the bank (UTR). */
+    public function treasuryVerify(Request $request)
+    {
+        $this->need('btc.treasury');
+        try {
+            $r = \App\Services\Btc\BtcTreasury::verify((int) session('company_id', 1), auth()->user());
+        } catch (\RuntimeException $e) {
+            return back()->withErrors(['verify' => $e->getMessage()]);
+        }
+
+        return back()->with('success', $r['total'] ? "Verification done: {$r['total']} checked, {$r['matched']} matched and paid, {$r['unsettled']} unsettled."
+            .($r['errors'] ? ' '.implode(' | ', array_slice($r['errors'], 0, 5)) : '') : 'Nothing to verify - export the instructions first.');
+    }
+
+    /** An exported / unsettled instruction settled with its UTR by hand (as Resolve on the employee side). */
+    public function treasurySettle(Request $request)
+    {
+        $this->need('btc.treasury');
+        $v = $request->validate(['id' => 'required|integer', 'utr' => 'required|string|max:40', 'paid_on' => 'required|date|before_or_equal:today']);
+        $i = DB::table('btc_pay_instructions')->where('company_id', (int) session('company_id', 1))->where('id', $v['id'])->first();
+        abort_unless($i, 404);
+        try {
+            \App\Services\Btc\BtcTreasury::settle($i, $v['utr'], $v['paid_on'], auth()->user(), 'UTR entered');
+        } catch (\RuntimeException $e) {
+            return back()->withErrors(['settle' => $i->instruction_no.': '.$e->getMessage()]);
+        }
+
+        return back()->with('success', $i->instruction_no.' paid - UTR '.strtoupper($v['utr']).'.');
+    }
+
+    public function treasuryTds(Request $request)
+    {
+        $this->need('btc.treasury');
+        $v = $request->validate(['id' => 'required|integer', 'tds' => 'required|numeric|min:0']);
+        $i = DB::table('btc_pay_instructions')->where('company_id', (int) session('company_id', 1))->where('id', $v['id'])->first();
+        abort_unless($i, 404);
+        try {
+            \App\Services\Btc\BtcTreasury::setTds($i, (float) $v['tds'], auth()->user());
+        } catch (\RuntimeException $e) {
+            return back()->withErrors(['tds' => $e->getMessage()]);
+        }
+
+        return back()->with('success', $i->instruction_no.': TDS saved.');
+    }
+
+    /** Print: the bills / advances behind one instruction row. */
+    public function treasuryPrint(int $id)
+    {
+        $this->need('btc.treasury|btc.audit|btc.finance|btc.fin_approver');
+        $i = DB::table('btc_pay_instructions')->where('company_id', (int) session('company_id', 1))->where('id', $id)->first();
+        abort_unless($i, 404);
+
+        return view('admin.btc.pages.treasury_print', ['i' => $i, 'cases' => \App\Services\Btc\BtcTreasury::cases($i)]);
+    }
+
     /** Record payments for the ticked cases: one date and mode, a UTR per case (or one UTR for a bulk transfer). */
     public function treasuryPay(Request $request)
     {
