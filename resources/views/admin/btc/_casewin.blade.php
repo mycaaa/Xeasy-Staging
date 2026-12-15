@@ -8,6 +8,31 @@
     .btc-label { font-size: 11px; color: #6b7280; margin-bottom: 0; }
     .btc-val { font-size: 13px; }
     #btcCaseModal .modal-xl { max-width: min(96vw, 1600px); }
+    /* point 96 part B: the Punch Screen workspace (desktop 1366x768 and 1920x1080) */
+    #btcCaseModal .btc-ws-dialog { max-width: none; }
+    #btcCaseModal .btc-ws-dialog .modal-body { padding: 0; overflow: hidden; }
+    .btc-ws { display: grid; grid-template-columns: 40% 60%; grid-template-rows: 1fr auto; height: calc(100vh - 52px); }
+    .btc-ws-left { grid-row: 1; background: #eef0f3; display: flex; flex-direction: column; min-height: 0; border-right: 1px solid #dfe3e8; }
+    .btc-ws-vtools { display: flex; gap: 6px; align-items: center; justify-content: space-between; padding: 6px 8px; background: #f7f8fa; border-bottom: 1px solid #dfe3e8; }
+    .btc-ws-canvas { flex: 1; overflow: auto; padding: 10px; min-height: 0; }
+    .btc-ws-canvas iframe { min-height: 100%; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+    .btc-ws-right { grid-row: 1; display: flex; flex-direction: column; min-height: 0; }
+    .btc-ws-tabs { padding: 6px 10px 0; background: #fff; flex-shrink: 0; }
+    .btc-ws-tabs .nav-link { font-size: 13px; padding: 6px 12px; }
+    .btc-ws-scroll { flex: 1; overflow: auto; padding: 10px 12px 16px; min-height: 0; background: #fbfbfc; }
+    .btc-ws-bar { grid-column: 1 / span 2; border-top: 1px solid #dfe3e8; background: #fff; padding: 8px 12px; box-shadow: 0 -2px 6px rgba(0,0,0,.04); }
+    .btc-ws-other { border: 1px solid #e5e7eb; border-radius: 6px; padding: 8px; margin-bottom: 8px; background: #fafafa; max-height: 40vh; overflow: auto; }
+    .btc-ws-card { background: #fff; border: 1px solid #e6e8ec; border-radius: 6px; padding: 10px 12px; margin-bottom: 10px; }
+    .btc-ws-card-h { font-weight: 600; font-size: 13px; color: #1f2a44; margin-bottom: 8px; display: flex; align-items: center; gap: 6px; }
+    .btc-ws-letter { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 4px; background: #1f2a44; color: #fff; font-size: 11px; }
+    .btc-ws-letter:empty { display: none; }
+    .btc-ws-amount { background: #f3f6fb; border: 1px solid #dbe3f1; border-radius: 6px; padding: 6px 12px; }
+    .btc-ws-amount-v { font-size: 22px; font-weight: 700; color: #12305b; font-variant-numeric: tabular-nums; }
+    .btc-ws-kv { min-width: 110px; }
+    .btc-ws-chip { display: inline-block; padding: 1px 8px; border-radius: 10px; background: #eef0f3; font-size: 11.5px; }
+    .btc-ws-chip--ok { background: #dcfce7; color: #14532d; } .btc-ws-chip--warn { background: #fef3c7; color: #78350f; } .btc-ws-chip--bad { background: #fee2e2; color: #7f1d1d; }
+    .btc-ws-src { font-size: 10px; padding: 0 5px; border-radius: 3px; background: #e0e7ff; color: #3730a3; font-weight: 500; }
+    .btc-ws-src--m { background: #dcfce7; color: #14532d; } .btc-ws-src--s { background: #fef3c7; color: #78350f; } .btc-ws-src--r { background: #f3e8ff; color: #581c87; }
 </style>
 {{-- Case detail / actions --}}
 <div class="modal fade" id="btcCaseModal" tabindex="-1">
@@ -311,7 +336,8 @@ $(function () {
             case 'dms_receive': f.push(inp('dms_received_on', 'Physical bill received by DMS on', 'date', today()), inp('dms_to_finance_on', 'Handed over to Finance on', 'date', today()), inp('dms_doc_no', 'DMS entry no. (optional)', 'text', c.dms_doc_no), rmk(false)); break;
             case 'finance_upload': f.push(`<div class="col-md-3"><label class="btc-label">Bill received from</label><select class="form-select form-select-sm" name="bill_source">${Object.entries(d.bill_sources || {}).filter(([k]) => k !== 'employee').map(([k, l]) => `<option value="${k}" ${k === (c.bill_source && c.bill_source !== 'employee' ? c.bill_source : (c.route === 'admin_booking' ? 'dms' : 'vendor')) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div>`, file('bill', 'Scanned invoice'), file('supporting', 'Supporting'), file('supporting', 'Supporting'), rmk(false)); break;
             case 'save_extraction': f.push(punchForm(c, d), extractFields(c, d), rmk(false)); break;
-            case 'confirm_extraction': f.push(punchForm(c, d), extractFields(c, d), punchFocusInputs(c, d), rmk(false)); break;   // BTC-FLOW-18
+            case 'confirm_extraction': if (WS_MODE) { f.push(wsPanes(c, d)); break; }   // point 96 part B: the workspace tabs
+                f.push(punchForm(c, d), extractFields(c, d), punchFocusInputs(c, d), rmk(false)); break;   // BTC-FLOW-18
             // BTC-SCAN-01: Finance Advance Approval and the scanned bill not to be processed
             case 'adv_fin_approve': f.push(`<div class="col-12 small">Advance ₹${fmt(c.advance_approved ?? c.advance_amount)} to ${esc(c.vendor_name || c.emp_name || '')}${c.quotation_amount ? ' (quotation ₹' + fmt(c.quotation_amount) + ')' : ''}.</div>`, rmk(false)); break;
             case 'adv_instruct': f.push(inp('adv_instruction_ref', 'Payment instruction ref. (optional)'), rmk(false)); break;
@@ -342,6 +368,162 @@ $(function () {
         const punched = pv.length ? `<p class="btc-label">Punched (${esc(P.title)})</p><table class="table table-sm table-bordered small mb-2"><tr>${pv.map(([k, l]) => `<td><span class="text-muted">${esc(l)}</span><br>${esc(P.values[k])}</td>`).join('')}</tr></table>` : '';
         return punched + `<div class="mb-2"><p class="btc-label">Extracted invoice data ${st ? '<span class="badge bg-light text-dark">' + st + '</span>' : ''} ${x.note ? '<span class="text-muted small">' + esc(x.note) + '</span>' : ''}</p>
             <table class="table table-sm table-bordered small mb-1">${cells}</table>${(x.missing || []).length ? '<div class="text-danger small">Required, still empty: ' + esc(x.missing.join(', ')) + '</div>' : ''}${x.breakup ? '<div class="text-danger small">' + esc(x.breakup) + '</div>' : ''}</div>`;
+    }
+    // ============================================================================================================
+    // Point 96 part B (15 Dec 2026, Sheet12 sections 3-14): the BTC Punch Screen as a split-screen workspace -
+    // invoice viewer on the left (40%), four tabs on the right (Invoice Punching, Accounting Details, Request Details,
+    // History), a compact header and a fixed bottom action bar. Only the layout changes: the same punch form, Focus
+    // entry, actions and checks as before (Save punch = save_extraction, Focus Export = confirm_extraction).
+    // ============================================================================================================
+    let WS_MODE = false;
+    const WS_TAX = ['vendor_gstin', 'taxable_amount', 'cgst_amount', 'sgst_amount', 'igst_amount', 'other_charges', 'hsn_sac', 'gst_rate'];
+    const wsCard = (letter, title, inner, id) => `<div class="btc-ws-card" ${id ? 'id="' + id + '"' : ''}><div class="btc-ws-card-h"><span class="btc-ws-letter">${letter}</span>${esc(title)}</div>${inner}</div>`;
+    function wsInvoiceFields(c, d) {
+        const F = d.extract_fields || {}, read = (d.extraction && d.extraction.read) || {};
+        const num = ['taxable_amount', 'cgst_amount', 'sgst_amount', 'igst_amount', 'other_charges', 'bill_amount'];
+        const one = ([k, l]) => {
+            const v = k === 'bill_date' ? (c[k] || '').substring(0, 10) : (c[k] ?? '');
+            const r = read[k] !== undefined && String(read[k]) !== String(v) ? `<div class="small text-muted">read: ${esc(read[k])}</div>` : '';
+            const w = k === 'bill_particulars' ? 'col-12' : (k === 'vendor_name' ? 'col-md-6' : 'col-md-3');
+            return `<div class="${w}"><label class="btc-label">${esc(l)}</label><input class="form-control form-control-sm" name="${k}" type="${num.includes(k) ? 'number' : (k === 'bill_date' ? 'date' : 'text')}" ${num.includes(k) ? 'step="0.01"' : ''} value="${esc(v)}">${r}</div>`;
+        };
+        const ent = Object.entries(F), main = ent.filter(([k]) => !WS_TAX.includes(k)), tax = ent.filter(([k]) => WS_TAX.includes(k));
+        return `<div class="row g-2">${main.map(one).join('')}</div>`
+            + (tax.length ? `<details class="mt-2"><summary class="small text-muted">Tax breakup (kept for records and TDS; not needed to punch a BTC bill)</summary><div class="row g-2 mt-1">${tax.map(one).join('')}</div></details>` : '')
+            + `<div class="mt-2"><button type="button" class="btn btn-sm btn-outline-success" id="btcReread"><i class="ri-scan-2-line"></i> Read the invoice again</button> <span class="small text-muted" id="btcRereadMsg">Only empty fields are filled.</span></div>`;
+    }
+    function wsSummaryA(c, d) {
+        const x = d.extraction || {}, st = {read: ['Read', 'ok'], partial: ['Partly read', 'warn'], failed: ['Not read', 'bad'], corrected: ['Corrected by Finance', 'ok'], pending: ['Being read', 'warn']}[x.status] || ['Not read yet', 'warn'];
+        const rec = (d.logs || []).find(l => l.action === 'confirm_receipt');
+        const pend = (d.pending || []).filter(p => /original/i.test(p));
+        const receipt = rec ? ['Received by Finance ' + rec.at, 'ok'] : (pend.length ? ['Original bill pending', 'warn'] : ['Original bill with Finance', 'ok']);
+        const it = (l, v) => `<div class="btc-ws-kv"><div class="btc-label">${esc(l)}</div><div class="btc-val">${v || '<span class="text-muted">-</span>'}</div></div>`;
+        return `<div class="d-flex flex-wrap gap-3 align-items-start">
+            <div class="btc-ws-amount"><div class="btc-label">Invoice amount (inclusive of taxes)</div><div class="btc-ws-amount-v">₹${fmt(c.bill_amount || 0)}</div></div>
+            ${it('Vendor', esc(c.vendor_name || '') + (c.vendor_code ? ' <span class="text-muted">(' + esc(c.vendor_code) + ')</span>' : ' <span class="text-muted">(no vendor code)</span>'))}
+            ${it('Invoice no.', esc(c.bill_no || ''))}${it('Invoice date', esc((c.bill_date || '').substring(0, 10)))}${it('BTC category', esc(d.category_label || c.category || ''))}
+            ${it('Extraction', `<span class="btc-ws-chip btc-ws-chip--${st[1]}">${st[0]}</span>`)}${it('Document receipt', `<span class="btc-ws-chip btc-ws-chip--${receipt[1]}">${esc(receipt[0])}</span>`)}
+        </div><details class="mt-2" ${x.status === 'read' ? '' : 'open'}><summary class="small">Correct the invoice fields</summary><div class="mt-2">${wsInvoiceFields(c, d)}</div></details>`;
+    }
+    function wsParticipants(c, d) {
+        const pax = d.focus_pax || {};
+        const opts = Object.entries(pax).map(([code, name]) => `<option value="${esc(code)}" selected>${esc(code + ' - ' + name)}</option>`).join('');
+        return `<div class="d-flex flex-wrap gap-2 mb-2" id="wsCounts"><span class="btc-ws-chip">Employees -</span><span class="btc-ws-chip">Guests -</span><span class="btc-ws-chip">Total -</span>${c.pax_count ? `<span class="btc-ws-chip">Requested pax ${esc(String(c.pax_count))}</span>` : ''}</div>
+            <div class="row g-2"><div class="col-12"><label class="btc-label">Employee(s) on this bill (code or name, from the Employee Master) <span class="text-danger">*</span></label><select class="form-select form-select-sm btc-fx" name="pax[]" id="btcPunchPax" multiple>${opts}</select></div>
+            ${c.guests ? `<div class="col-12 small"><span class="text-muted">Guests:</span> ${esc(c.guests)}</div>` : ''}</div>
+            <details class="mt-2"><summary class="small">View the allocation (equal split; a line that names its employees goes only to them)</summary><div id="wsAlloc" class="mt-1 small text-muted">Choose the employee(s)…</div></details>`;
+    }
+    function wsAccountingInputs(c, d) {
+        const P = d.punch || {};
+        return `<div class="row g-2">
+            <div class="col-md-4"><label class="btc-label">Type of expense <span class="btc-ws-src">Finance</span></label><select class="form-select form-select-sm btc-fx" name="focus_expense_type">${(FOCUSX.expense_types || []).map(t => `<option ${t === (c.focus_expense_type || (FOCUSX.expense_type_by_category || {})[c.category]) ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></div>
+            <div class="col-md-4"><label class="btc-label">Activity (type of activity) <span class="btc-ws-src">Finance</span></label><input class="form-control form-control-sm btc-fx" name="focus_activity_type" value="${esc(c.focus_activity_type || '')}" list="btcDl_wsfat" placeholder="blank for travel / stay"><datalist id="btcDl_wsfat">${(FOCUSX.activity_types || []).map(o => `<option value="${esc(o)}">`).join('')}</datalist></div>
+            <div class="col-md-4"><label class="btc-label">Activity head (optional) <span class="btc-ws-src">Finance</span></label><input class="form-control form-control-sm btc-fx" name="focus_activity_head" value="${esc(c.focus_activity_head || '')}" list="btcDl_wsfah" placeholder="All Activity"><datalist id="btcDl_wsfah">${(FOCUSX.activity_heads || []).map(o => `<option value="${esc(o)}">`).join('')}</datalist></div>
+            <div class="col-md-4"><label class="btc-label">Mode (narration)</label><input class="form-control form-control-sm btc-fx" name="punch[_mode]" value="${esc(P.mode || '')}" maxlength="60"></div>
+            <div class="col-md-8"><label class="btc-label">Narration remark (added at the end, optional)</label><input class="form-control form-control-sm btc-fx" name="punch[_narration_remark]" value="${esc(P.narration_remark || '')}" maxlength="200" placeholder="e.g. (TDS Deducted On Advance Payment)"></div>
+        </div>
+        <div class="small text-muted mt-2">Where the values come from: <span class="btc-ws-src">Finance</span> chosen here · <span class="btc-ws-src btc-ws-src--m">Master</span> employee account, entity and dimensions from the Employee Master · <span class="btc-ws-src btc-ws-src--s">BTC Settings</span> ledger and sub-ledger codes by type of expense (Focus ledgers) · <span class="btc-ws-src btc-ws-src--r">Rule</span> equal split, TDS by nature of payment, net payable.</div>`;
+    }
+    function wsPayment(c, d) {
+        const a = d.advance || {};
+        const row = (l, v, src) => `<tr><td class="text-muted">${esc(l)}${src ? ' <span class="btc-ws-src ' + src[1] + '">' + src[0] + '</span>' : ''}</td><td class="text-end">${v}</td></tr>`;
+        return `<table class="table table-sm table-bordered small mb-0" style="max-width:520px">
+            ${row('Gross invoice amount', '₹' + fmt(c.bill_amount || 0))}
+            ${row('TDS' + (c.tds_section ? ' (' + esc(c.tds_section) + (c.tds_rate ? ' @ ' + esc(String(c.tds_rate)) + '%' : '') + ')' : ''), '₹' + fmt(c.tds_amount || 0), ['Rule', 'btc-ws-src--r'])}
+            ${Number(a.requested || 0) > 0 ? row('Vendor advance paid', '₹' + fmt(a.paid || 0)) + row('Advance adjusted against this invoice', '₹' + fmt(c.advance_adjusted || 0)) + row('Advance balance outstanding', '₹' + fmt(a.balance || 0)) : row('Vendor advance', 'none')}
+            ${row('Net payable', '<b>₹' + fmt(c.net_payable || (Number(c.bill_amount || 0) - Number(c.tds_amount || 0) - Number(c.advance_adjusted || 0))) + '</b>', ['Rule', 'btc-ws-src--r'])}
+        </table><div class="small text-muted mt-1">TDS and the advance set-off are confirmed at Finance level verification (Focus entry step), as before.</div>`;
+    }
+    function wsRequest(c, d) {
+        if (c.route === 'direct_bill') return `<div class="alert alert-light border small mb-0"><i class="ri-information-line"></i> Direct invoice - no BTC request or advance came before this bill.</div>`;
+        const kvw = (l, v) => v ? `<div class="col-md-4"><p class="btc-label">${esc(l)}</p><div class="btc-val">${v}</div></div>` : '';
+        const appr = (d.logs || []).filter(l => /approve|instruct|confirm_booking|booked/.test(l.action));
+        const reqFiles = (d.files || []).filter(f => f.kind !== 'bill');
+        const a = d.advance || {};
+        return `<div class="row g-2">${kvw('Origin route', esc(d.route_label))}${kvw('BTC request', esc(c.case_no))}${kvw('Requesting employee', esc((c.emp_code || '') + ' - ' + (c.emp_name || '')))}${kvw('Department', esc(c.department_name))}
+            ${kvw('Purpose', esc(c.purpose))}${kvw('Estimated amount', c.estimated_amount ? '₹' + fmt(c.estimated_amount) : '')}${kvw('Quotation', c.quotation_amount ? '₹' + fmt(c.quotation_amount) : '')}
+            ${c.route === 'admin_booking' ? kvw('Admin booking', esc([c.vendor_name, c.booking_ref ? 'ref ' + c.booking_ref : '', c.booking_amount ? '₹' + fmt(c.booking_amount) : ''].filter(Boolean).join(' · '))) : ''}
+            ${c.travel_from ? kvw('Journey', esc(c.travel_from + ' → ' + c.travel_to + ' · ' + (c.travel_date || '').substring(0, 10))) : ''}${c.pnr ? kvw('PNR / sector', esc((c.pnr || '') + ' ' + (c.travel_sector || ''))) : ''}</div>
+            ${(d.persons || []).length ? `<p class="btc-label mt-2">Requested participants (${d.persons.length})</p><table class="table table-sm table-bordered small mb-2"><tr class="table-light"><th>Code</th><th>Name</th><th>Department</th></tr>${d.persons.map(p => `<tr><td>${esc(p.code || '')}</td><td>${esc(p.name || '')}</td><td>${esc(p.department || '')}</td></tr>`).join('')}</table>` : ''}
+            ${Number(a.requested || 0) > 0 ? `<p class="btc-label mt-2">Advance</p><table class="table table-sm table-bordered small mb-2"><tr class="table-light"><th>Requested</th><th>Approved</th><th>Paid</th><th>TDS on advance</th><th>Adjusted</th><th>Refund</th><th>Balance</th></tr><tr><td>${fmt(a.requested)}</td><td>${a.approved === null ? '-' : fmt(a.approved)}</td><td>${fmt(a.paid)}</td><td>${fmt(a.tds)}</td><td>${fmt(a.adjusted)}</td><td>${fmt(a.refund)}</td><td class="fw-semibold">${fmt(a.balance)}</td></tr></table>` : ''}
+            <p class="btc-label mt-2">Approvals</p>${appr.length ? appr.map(l => `<div class="small">${esc(l.at)} · ${esc(l.by)} · ${esc(l.action.replace(/_/g, ' '))}${l.remark ? ' - ' + esc(l.remark) : ''}</div>`).join('') : '<div class="small text-muted">None recorded.</div>'}
+            ${reqFiles.length ? `<p class="btc-label mt-2">Request supportings</p>${reqFiles.map(f => `<a class="me-3 small" target="_blank" rel="noopener" href="${f.url}"><i class="ri-file-line"></i> ${esc(f.kind.replace(/_/g, ' '))}: ${esc(f.name)}</a>`).join('')}` : ''}`;
+    }
+    function wsHistory(d) {
+        const L = (d.logs || []).slice().reverse();   // newest first
+        return L.length ? `<table class="table table-sm table-bordered small mb-0"><thead class="table-light"><tr><th style="width:9rem">Date and time</th><th>Action</th><th>Status</th><th>User</th><th>Remarks</th></tr></thead><tbody>${L.map(l => `<tr><td class="text-nowrap">${esc(l.at)}</td><td>${esc(l.action.replace(/_/g, ' '))}</td><td class="text-nowrap">${l.from && l.from !== l.to ? esc(l.from) + ' → ' : ''}${esc(l.to)}</td><td>${esc(l.by || '')}</td><td>${esc(l.remark || '')}</td></tr>`).join('')}</tbody></table>` : '<div class="text-muted small">No history yet.</div>';
+    }
+    // the four tab panes - all inside #btcActForm, so the inputs of every tab are saved together
+    function wsPanes(c, d) {
+        return `<div class="tab-pane fade show active" id="wsTabPunch" role="tabpanel">
+                ${wsCard('A', 'Invoice summary', wsSummaryA(c, d))}
+                ${wsCard('B', 'Expense and business details - ' + ((d.punch || {}).title || 'bill'), `<div class="row g-2">${punchForm(c, d)}</div>`)}
+                ${wsCard('C', 'Employee and guest allocation', wsParticipants(c, d))}
+                ${wsCard('D', 'Accounting summary', '<div id="wsAccSum" class="small text-muted">Working out…</div>')}
+                ${wsCard('E', 'Validation and exceptions', '<div id="wsValid" class="small text-muted">Checking…</div>')}
+                <div class="row g-2 mt-1"><div class="col-md-8"><label class="btc-label">Remark (optional)</label><input class="form-control form-control-sm" name="remark"></div></div>
+            </div>
+            <div class="tab-pane fade" id="wsTabAcc" role="tabpanel">
+                ${wsCard('', 'Focus entry inputs', wsAccountingInputs(c, d))}
+                ${wsCard('', 'Employee BTC accounts, vendor JV and employee JV (Focus codes)', '<div id="btcFocusOut" class="small text-muted">Choose the employee(s) to see the Focus entry…</div>')}
+                ${wsCard('', 'TDS, vendor advance and net payable', wsPayment(c, d))}
+            </div>
+            <div class="tab-pane fade" id="wsTabReq" role="tabpanel">${wsCard('', 'Request details', wsRequest(c, d))}</div>
+            <div class="tab-pane fade" id="wsTabHist" role="tabpanel">${wsCard('', 'History (newest first)', wsHistory(d))}</div>`;
+    }
+    // sections C, D and E from the Focus entry worked out (nothing saved)
+    function wsFill(r, c, d) {
+        const s = r.summary || {};
+        $('#wsCounts').html(`<span class="btc-ws-chip">Employees ${s.employees ?? 0}</span><span class="btc-ws-chip">Guests ${s.guests ?? 0}</span><span class="btc-ws-chip">Total ${(s.employees || 0) + (s.guests || 0)}</span>${s.requested_pax ? `<span class="btc-ws-chip ${s.requested_pax !== (s.employees || 0) + (s.guests || 0) ? 'btc-ws-chip--warn' : ''}">Requested pax ${s.requested_pax}</span>` : ''}`);
+        const ppl = s.people || [];
+        $('#wsAlloc').removeClass('text-muted').html(ppl.length ? `<table class="table table-sm table-bordered mb-0"><tr class="table-light"><th>Who</th><th>Type</th><th class="text-end">Amount ₹</th></tr>${ppl.map(p => `<tr><td>${esc((p.code ? p.code + ' - ' : '') + p.name)}</td><td>${p.kind === 'guest' ? 'Guest (direct expense)' : 'Employee (Employee BTC)'}</td><td class="text-end">${fmt(p.amount)}</td></tr>`).join('')}</table>` : '<span class="text-muted">No employee or guest yet.</span>');
+        const checks = r.check || [], fails = checks.filter(x => x.result !== 'Pass');
+        const ready = !fails.length && !(s.errors || []).length && s.balanced !== false;
+        const line = (l, v, b) => `<div class="d-flex justify-content-between ${b ? 'fw-semibold border-top pt-1 mt-1' : ''}"><span class="text-muted">${esc(l)}</span><span>₹${fmt(v || 0)}</span></div>`;
+        $('#wsAccSum').removeClass('text-muted').html(`<div style="max-width:420px">${line('Gross invoice amount', s.gross)}${line('Employee allocation (Employee BTC)', s.employee_alloc)}${line('Direct expense allocation (guests)', s.direct_alloc)}${line('TDS', s.tds)}${line('Advance adjusted', s.advance_adjusted)}${line('Final net payable', s.net_payable, true)}</div>
+            <div class="mt-2"><span class="btc-ws-chip btc-ws-chip--${ready ? 'ok' : 'bad'}">${ready ? 'Ready for Focus Export' : 'Not ready - see E'}</span> <a href="#" class="small ms-2" onclick="$('[data-bs-target=\\'#wsTabAcc\\']').trigger('click');return false;">Accounting details</a></div>`);
+        // E: passed / warnings / blocking / pending documents - each once
+        const pass = [], warn = [], block = [], docs = [];
+        checks.forEach(x => (x.result === 'Pass' ? pass : block).push((x.type === 'JV' ? 'Vendor JV' : 'Employee JV') + (x.result === 'Pass' ? ' complete' : ': ' + (x.problems || x.result))));
+        (s.errors || []).forEach(e => block.push(e));
+        if (r.ledger_error) block.push(r.ledger_error);
+        if (s.balanced === false) block.push('The allocation does not add up to the invoice amount.'); else if (s.gross) pass.push('Allocation adds up to the invoice amount');
+        ((d.extraction || {}).missing || []).forEach(m => block.push('Required, still empty: ' + m));
+        if ((d.extraction || {}).breakup) block.push(d.extraction.breakup);
+        if ((d.duplicates || []).length) warn.push('Possible duplicate invoice: ' + d.duplicates.map(x => x.case_no + ' (' + x.bill_no + ', ₹' + fmt(x.bill_amount) + ')').join(', ')); else pass.push('No duplicate invoice found');
+        if ((d.claim_overlaps || []).length) warn.push('Also in the employee\'s own expense claim: ' + d.claim_overlaps.map(o => o.type + ' ' + o.date + ' ₹' + fmt(o.amount)).join('; '));
+        if (d.gstin_ok === false) warn.push('Vendor GSTIN ' + (c.vendor_gstin || '') + ' is not a valid GSTIN');
+        if (s.requested_pax && s.requested_pax !== (s.employees || 0) + (s.guests || 0)) warn.push('Requested pax ' + s.requested_pax + ' differs from the ' + ((s.employees || 0) + (s.guests || 0)) + ' on this bill');
+        (d.pending || []).forEach(p => docs.push(p));
+        const grp = (t, cls, arr) => arr.length ? `<details ${cls === 'bad' ? 'open' : ''} class="mb-1"><summary><span class="btc-ws-chip btc-ws-chip--${cls}">${t} ${arr.length}</span></summary><ul class="mb-1 mt-1">${arr.map(a => '<li>' + esc(a) + '</li>').join('')}</ul></details>` : '';
+        $('#wsValid').removeClass('text-muted').html(grp('Blocking', 'bad', block) + grp('Warnings to review', 'warn', warn) + grp('Pending documents', 'warn', docs) + grp('Passed', 'ok', pass) || '<span class="text-muted">Nothing to show.</span>');
+    }
+    // the invoice viewer: document selector, page via the PDF viewer, zoom, fit to width, rotate, download, full screen
+    function wsViewer(d) {
+        const docs = (d.files || []).slice().sort((a, b) => (a.kind === 'bill' ? -1 : 0) - (b.kind === 'bill' ? -1 : 0));
+        if (!docs.length) return '<div class="p-4 text-muted small">No document attached.</div>';
+        return `<div class="btc-ws-vtools">
+                <select class="form-select form-select-sm" id="wsDoc" style="max-width:55%">${docs.map((f, i) => `<option value="${i}">${esc(f.kind.replace(/_/g, ' '))}: ${esc(f.name)}</option>`).join('')}</select>
+                <div class="btn-group btn-group-sm"><button type="button" class="btn btn-light" data-v="out" title="Zoom out"><i class="ri-zoom-out-line"></i></button><button type="button" class="btn btn-light" data-v="in" title="Zoom in"><i class="ri-zoom-in-line"></i></button><button type="button" class="btn btn-light" data-v="fit" title="Fit to width"><i class="ri-aspect-ratio-line"></i></button><button type="button" class="btn btn-light" data-v="rot" title="Rotate"><i class="ri-clockwise-line"></i></button><a class="btn btn-light" id="wsDl" title="Download" download><i class="ri-download-2-line"></i></a><button type="button" class="btn btn-light" data-v="full" title="Full screen"><i class="ri-fullscreen-line"></i></button></div>
+            </div><div class="btc-ws-canvas" id="wsCanvas"></div>`;
+    }
+    function wsViewerBind(d) {
+        const docs = (d.files || []).slice().sort((a, b) => (a.kind === 'bill' ? -1 : 0) - (b.kind === 'bill' ? -1 : 0));
+        let z = 1, rot = 0;
+        const show = () => {
+            const f = docs[Number($('#wsDoc').val() || 0)]; if (!f) return;
+            const pdf = /\.pdf$/i.test(f.name), t = `transform:rotate(${rot}deg) scale(${z});transform-origin:top center;`;
+            $('#wsDl').attr('href', f.url);
+            $('#wsCanvas').html(pdf ? `<iframe src="${f.url}#toolbar=1&view=FitH" title="Invoice" style="width:100%;height:100%;border:0;background:#fff;${t}"></iframe>` : `<img src="${f.url}" alt="Invoice" style="width:100%;background:#fff;${t}">`);
+        };
+        $('#wsDoc').on('change', () => { z = 1; rot = 0; show(); });
+        $('.btc-ws-vtools [data-v]').on('click', function () {
+            const v = $(this).data('v');
+            if (v === 'in') z = Math.min(3, z + 0.25); else if (v === 'out') z = Math.max(0.5, z - 0.25); else if (v === 'fit') { z = 1; rot = 0; } else if (v === 'rot') rot = (rot + 90) % 360;
+            else if (v === 'full') { const el = document.getElementById('wsViewer'); if (el && el.requestFullscreen) el.requestFullscreen(); return; }
+            show();
+        });
+        show();
     }
     function openCase(id) {
         $.get('{{ url('btc/case') }}/' + id, function (d) {
@@ -378,9 +560,42 @@ $(function () {
                 <div class="mb-2">${acts || '<span class="text-muted small">No step for you at this stage.</span>'}</div>
                 <form id="btcActForm" class="row g-2 mb-3" style="display:none" enctype="multipart/form-data"></form>
                 <p class="btc-label">History</p>${logs}`;
+            // point 96 part B (15 Dec 2026): the Punch Screen workspace when the bill is to be punched by Finance
+            WS_MODE = SHOW_FLOW && c.status === 'bill_submitted' && (d.actions || []).includes('confirm_extraction');
+            $('#btcCaseModal .modal-dialog').toggleClass('modal-fullscreen btc-ws-dialog', WS_MODE);
+            if (WS_MODE) {
+                const others = d.actions.filter(a => !['save_extraction', 'confirm_extraction'].includes(a));
+                const danger = ['return', 'discard_scan', 'hold', 'cancel'];
+                $('#btcCaseTitle').html(`<span class="btc-casehead">${esc(c.case_no)} <span class="btc-pill btc-pill--${(TONES[c.status] || 'stop')}">${esc(d.status_label)}</span></span>
+                    <span class="small text-muted ms-2">${esc(c.vendor_name || 'vendor not known')} · ${esc(d.route_label || '')}${c.route !== 'direct_bill' ? ' · request ' + esc(c.case_no) : ''}${Number((d.advance || {}).requested || 0) > 0 ? ' · advance ₹' + fmt((d.advance || {}).paid || (d.advance || {}).requested) : ''}</span>`);
+                $('#btcCaseBody').html(`<div class="btc-ws">
+                    <div class="btc-ws-left" id="wsViewer">${wsViewer(d)}</div>
+                    <div class="btc-ws-right">
+                        <ul class="nav nav-tabs btc-ws-tabs" role="tablist">
+                            <li class="nav-item"><button type="button" class="nav-link active" data-bs-toggle="tab" data-bs-target="#wsTabPunch">Invoice Punching</button></li>
+                            <li class="nav-item"><button type="button" class="nav-link" data-bs-toggle="tab" data-bs-target="#wsTabAcc">Accounting Details</button></li>
+                            <li class="nav-item"><button type="button" class="nav-link" data-bs-toggle="tab" data-bs-target="#wsTabReq">Request Details</button></li>
+                            <li class="nav-item"><button type="button" class="nav-link" data-bs-toggle="tab" data-bs-target="#wsTabHist">History</button></li>
+                        </ul>
+                        <div class="btc-ws-scroll"><form id="btcActForm" class="tab-content" enctype="multipart/form-data"></form></div>
+                    </div>
+                    <div class="btc-ws-bar">
+                        <div id="wsOther" class="btc-ws-other" style="display:none"><form id="wsOtherForm" class="row g-2" enctype="multipart/form-data"></form></div>
+                        <div class="d-flex flex-wrap gap-2 align-items-center">
+                            ${d.actions.includes('save_extraction') ? '<button type="button" class="btn btn-sm btn-outline-primary" data-ws="save_extraction"><i class="ri-save-3-line"></i> Save punch</button>' : ''}
+                            <button type="button" class="btn btn-sm btn-primary" data-ws="confirm_extraction"><i class="ri-upload-2-line"></i> Focus Export (save, send to Finance verification)</button>
+                            <span class="flex-grow-1"></span>
+                            ${others.map(a => `<button type="button" class="btn btn-sm ${danger.includes(a) ? 'btn-outline-danger' : 'btn-outline-secondary'}" data-wsother="${a}">${LABEL[a] || a}</button>`).join('')}
+                            <button type="button" class="btn btn-sm btn-light" data-bs-dismiss="modal">Close</button>
+                        </div>
+                    </div>
+                    <button type="button" class="d-none" id="btcWsBoot" data-act="confirm_extraction"></button>
+                </div>`);
+            } else {
             // BTC-V2: the original invoice beside the data, to compare (Finance side)
             const bf = d.bill_file;
             $('#btcCaseBody').html(bf && SHOW_FLOW ? `<div class="row g-3"><div class="col-lg-5"><p class="btc-label">Original invoice · <a target="_blank" rel="noopener" href="${bf.url}">open in a new tab</a></p>${bf.pdf ? `<iframe src="${bf.url}" title="Invoice" style="width:100%;height:75vh;border:1px solid #e5e7eb;border-radius:6px"></iframe>` : `<img src="${bf.url}" alt="Invoice" style="max-width:100%;border:1px solid #e5e7eb;border-radius:6px">`}</div><div class="col-lg-7">${body}</div></div>` : body);
+            }
             $('#btcCaseBody [data-act]').on('click', function () {
                 const a = $(this).data('act');
                 $('#btcActForm').data('case', c.id).html(actionForm(a, d) + `<div class="col-12"><input type="hidden" name="action" value="${a}"><button type="button" class="btn btn-sm btn-primary" id="btcDo">${LABEL[a]}</button></div>`).show();
@@ -401,7 +616,7 @@ $(function () {
                     if (!$('#btcFocusOut').length) return;
                     const fd = new FormData($('#btcActForm')[0]);
                     $.ajax({url: '{{ url('btc/case') }}/' + c.id + '/focus-preview', method: 'POST', data: fd, processData: false, contentType: false, headers: {'X-CSRF-TOKEN': CSRF}})
-                        .done(r => $('#btcFocusOut').removeClass('text-muted').html(focusHtml(r)))
+                        .done(r => { $('#btcFocusOut').removeClass('text-muted').html(focusHtml(r)); if (WS_MODE) wsFill(r, c, d); })
                         .fail(x => $('#btcFocusOut').html('<div class="text-danger">' + esc((x.responseJSON && x.responseJSON.message) || 'Could not work out the Focus entry') + '</div>'));
                 };
                 $('#btcActForm .btc-fx').on('change', focusOut);
@@ -460,6 +675,28 @@ $(function () {
                         .fail(x => Swal.fire('Not done', (x.responseJSON && x.responseJSON.message) || 'Error', 'warning'));
                 });
             });
+            if (WS_MODE) {
+                $('#btcWsBoot').trigger('click');
+                $('#btcDo').closest('.col-12').addClass('d-none');
+                wsViewerBind(d);
+                // Save punch / Focus Export: the same form and checks as before
+                $('#btcCaseBody [data-ws]').on('click', function () {
+                    $('#btcActForm input[name=action]').val($(this).data('ws'));
+                    $('#btcDo').trigger('click');
+                });
+                // the other actions of this stage (return, hold, document received, refund...) in a small form above the bar
+                $('#btcCaseBody [data-wsother]').on('click', function () {
+                    const a = $(this).data('wsother');
+                    $('#wsOtherForm').html(actionForm(a, d) + `<div class="col-12"><input type="hidden" name="action" value="${a}"><button type="button" class="btn btn-sm btn-primary" id="wsOtherDo">${LABEL[a] || a}</button> <button type="button" class="btn btn-sm btn-link" onclick="$('#wsOther').hide()">Cancel</button></div>`);
+                    $('#wsOther').show();
+                    $('#wsOtherDo').on('click', function () {
+                        if (!checkAmounts($('#wsOtherForm'))) return;
+                        $.ajax({url: '{{ url('btc/case') }}/' + c.id + '/act', method: 'POST', data: new FormData($('#wsOtherForm')[0]), processData: false, contentType: false, headers: {'X-CSRF-TOKEN': CSRF}})
+                            .done(r => { Swal.fire('Done', r.message, 'success'); openCase(c.id); $(document).trigger('btc:changed'); })
+                            .fail(x => Swal.fire('Not done', (x.responseJSON && x.responseJSON.message) || 'Error', 'warning'));
+                    });
+                });
+            }
             bootstrap.Modal.getOrCreateInstance(document.getElementById('btcCaseModal')).show();
         });
     }

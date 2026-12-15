@@ -537,7 +537,7 @@ class BtcController extends Controller
             'dims' => array_intersect(['focus_entry'], BtcWorkflow::allowed($c, $user)) ? \App\Services\Btc\BtcLedger::dimensions($c) : null,
             'files' => $c->files->map(fn ($f) => ['id' => $f->id, 'kind' => $f->kind, 'name' => $f->file_name, 'url' => route('btc.file', $f->id)]),
             'logs' => $c->logs->map(fn ($l) => ['at' => optional($l->created_at)->format('d/m/Y H:i'), 'by' => $l->user_name, 'action' => $l->action,
-                'to' => config("btc.statuses.{$l->to_status}", $l->to_status), 'remark' => $l->remark]),
+                'from' => config("btc.statuses.{$l->from_status}", $l->from_status), 'to' => config("btc.statuses.{$l->to_status}", $l->to_status), 'remark' => $l->remark]),
             'default_ledger' => config("btc.focus.expense_ledgers.{$c->category}"),
             'focus_pax' => \App\Services\Btc\BtcFocusExport::pax($c),   // BTC-FOCUS-02
             'advance' => $c->advanceFigures(), 'pending_with' => $c->pendingWith(), 'stages' => $c->stageSummary(),
@@ -704,7 +704,9 @@ class BtcController extends Controller
                     $copy->{$k} = trim((string) $request->input($k)) ?: null;
                 }
             }
-            BtcWorkflow::applyPax($copy, $request->only('pax_codes'));
+            // point 96 part B (15 Dec 2026): the punch workspace sends the employees as pax[] (Employee Master picker)
+            $paxIn = $request->has('pax') ? ['pax_codes' => implode(',', array_filter(array_map('strval', (array) $request->input('pax', []))))] : $request->only('pax_codes');
+            BtcWorkflow::applyPax($copy, $paxIn);
         } catch (\RuntimeException $e) {
             return response()->json(['success' => false, 'message' => $e->getMessage()], 422);
         }
@@ -742,7 +744,38 @@ class BtcController extends Controller
             'fetched' => $fetched,
             'jv' => ['cols' => \App\Services\Btc\BtcFocusExport::JV_COLS, 'rows' => $fmt($jv['rows'], \App\Services\Btc\BtcFocusExport::JV_COLS)],
             'ejv' => ['cols' => \App\Services\Btc\BtcFocusExport::EJV_COLS, 'rows' => $fmt($ejv['rows'], \App\Services\Btc\BtcFocusExport::EJV_COLS)],
+            'summary' => $this->punchSummary($copy, $fx),
         ]);
+    }
+
+    /**
+     * Point 96 part B (15 Dec 2026): the punch workspace's accounting summary and participant split - the same
+     * equal-split entries the vendor / employee JVs use (BtcFocusExport::entries), nothing saved.
+     */
+    private function punchSummary(BtcCase $c, \App\Services\Btc\BtcFocusExport $fx): array
+    {
+        try {
+            [$entries, $err] = $fx->entries($c);
+        } catch (\Throwable $e) {
+            [$entries, $err] = [[], [$e->getMessage()]];
+        }
+        $emp = round(array_sum(array_map(fn ($e) => $e['kind'] === 'employee' ? (float) $e['amount'] : 0, $entries)), 2);
+        $guest = round(array_sum(array_map(fn ($e) => $e['kind'] === 'guest' ? (float) $e['amount'] : 0, $entries)), 2);
+        $gross = round((float) $c->bill_amount, 2);
+        $tds = round((float) ($c->tds_amount ?? 0), 2);
+        $adv = round((float) ($c->advance_adjusted ?? 0), 2);
+        $who = \App\Services\Btc\BtcFocusExport::persons($c);
+        $people = [];
+        foreach ($entries as $e) {
+            $k = $e['kind'].'|'.$e['code'].'|'.$e['name'];
+            $people[$k] = ($people[$k] ?? ['kind' => $e['kind'], 'code' => $e['code'], 'name' => $e['name'], 'amount' => 0.0]);
+            $people[$k]['amount'] = round($people[$k]['amount'] + (float) $e['amount'], 2);
+        }
+
+        return ['gross' => $gross, 'employee_alloc' => $emp, 'direct_alloc' => $guest, 'tds' => $tds, 'advance_adjusted' => $adv,
+            'net_payable' => round($gross - $tds - $adv, 2), 'employees' => count($who['employees']), 'guests' => count($who['guests']),
+            'requested_pax' => (int) ($c->pax_count ?? 0), 'people' => array_values($people), 'errors' => array_values(array_unique($err)),
+            'balanced' => abs($emp + $guest - $gross) < 0.01];
     }
 
     public function file(int $fileId)
