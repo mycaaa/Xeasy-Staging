@@ -198,6 +198,53 @@ abstract class BaseMobileController extends Controller
      * Resolve a file path to an S3 URL or fallback URL.
      * Mimics legacy processMediaFiles / getOdometerFileUrl behavior.
      */
+    /** The S3 paths a claim file may be at (this year's folder, then the old year-6 folder). */
+    protected static function fileLocations(string $filename, int $yearId, $userId): array
+    {
+        return ["Expense/{$yearId}/{$userId}/{$filename}", "Expense/6/{$userId}/{$filename}"];
+    }
+
+    /** Link to an S3 file whose real path is known (no further S3 check). */
+    protected static function s3ViewUrl(string $real): string
+    {
+        try {
+            $disk = \Illuminate\Support\Facades\Storage::disk('s3');
+            if (config('filesystems.disks.s3.driver') === 's3' && config('filesystems.disks.s3.private_bucket')) {
+                return $disk->temporaryUrl($real, now()->addMinutes((int) config('filesystems.disks.s3.url_minutes', 60)));
+            }
+
+            return $disk->url($real);
+        } catch (\Throwable $e) {
+            return '';
+        }
+    }
+
+    /**
+     * 15 Dec 2026 (app speed): before a list builds its photo links, check every file of the list on S3 at once
+     * (parallel), so the links that follow need no S3 call each.
+     */
+    protected function primeFileUrls(iterable $rows, int $yearId, $empid, array $cols = ['opening_filepath', 'closing_filepath', 'Img_1', 'Img_2', 'Img_3', 'Img_4', 'Img_5', 'pdf_1', 'pdf_2', 'FileName']): void
+    {
+        try {
+            $paths = [];
+            foreach ($rows as $row) {
+                $r = (array) $row;
+                $uid = $r['CrBy'] ?? $empid;
+                foreach ($cols as $c) {
+                    $f = (string) ($r[$c] ?? '');
+                    if ($f !== '' && ! str_starts_with($f, 'http')) {
+                        array_push($paths, ...self::fileLocations($f, $yearId, $uid));
+                    }
+                }
+            }
+            if ($paths) {
+                \App\Support\ClaimStorage::primeLocate($paths);
+            }
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('primeFileUrls: '.$e->getMessage());
+        }
+    }
+
     protected function resolveFileUrl(?string $filename, int $yearId, $userId, bool $allowPdf = true): string
     {
         if (empty($filename)) {
@@ -209,19 +256,17 @@ abstract class BaseMobileController extends Controller
             return ''; // Skip PDFs only when explicitly told (e.g., odometer images)
         }
 
+        // 15 Dec 2026 (app speed): where the file is comes from ClaimStorage::locate - remembered (found 30 days, missing
+        // 10 minutes) and checked in parallel for a whole list by primeFileUrls() - instead of 2 to 6 S3 checks one after
+        // the other for every photo (the Closed list took 14 s on average, up to 34 s)
         try {
-            $s3Service = app(\App\Services\S3Service::class);
-            $locations = [
-                "Expense/{$yearId}/{$userId}/{$filename}",
-                "Expense/6/{$userId}/{$filename}",
-            ];
-
-            foreach ($locations as $path) {
-                if ($s3Service->fileExists($path)) {
-                    return $s3Service->getFileViewUrl($path);
+            foreach (self::fileLocations($filename, $yearId, $userId) as $path) {
+                $real = \App\Support\ClaimStorage::locate($path);
+                if ($real !== null) {
+                    return self::s3ViewUrl($real);
                 }
             }
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
             // Fallback if S3 not available
         }
 

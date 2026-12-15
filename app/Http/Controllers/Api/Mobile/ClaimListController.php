@@ -373,6 +373,7 @@ class ClaimListController extends BaseMobileController
 
             // Group results by ExpId (LEFT JOIN with remarks can duplicate rows)
             $grouped = [];
+            $this->primeFileUrls($draftRows, (int) $YearId, $empid);   // 15 Dec 2026 (app speed): all photos checked on S3 at once
             foreach ($draftRows as $row) {
                 $rowArr = (array) $row;
                 $expId = $rowArr['ExpId'];
@@ -499,6 +500,7 @@ class ClaimListController extends BaseMobileController
             }
 
             $DayWiseDetails = [];
+            $this->primeFileUrls($dayRows, (int) $YearId, $empid);   // 15 Dec 2026 (app speed): all photos checked on S3 at once
             foreach ($dayRows as $row) {
                 $rowArr = (array) $row;
                 // Resolve file URLs to S3
@@ -560,6 +562,7 @@ class ClaimListController extends BaseMobileController
             }
 
             $DayWiseDetails = [];
+            $this->primeFileUrls($dayRows, (int) $YearId, $empid);   // 15 Dec 2026 (app speed): all photos checked on S3 at once
             foreach ($dayRows as $row) {
                 $rowArr = (array) $row;
                 // Resolve file URLs to S3

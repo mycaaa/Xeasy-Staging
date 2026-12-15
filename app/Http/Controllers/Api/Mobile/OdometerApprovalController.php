@@ -372,6 +372,7 @@ class OdometerApprovalController extends BaseMobileController
             }
 
             $odoDetails = [];
+            $this->primeFileUrls($odoClaims, (int) $yearId, 0);   // 15 Dec 2026 (app speed): all photos checked on S3 at once
             foreach ($odoClaims as $claim) {
                 $rowArr = (array) $claim;
                 // Resolve opening/closing filepath to full S3 URLs

@@ -188,6 +188,7 @@ class TeamListController extends BaseMobileController
 
             $hrimsConn = $this->getHrimsConnection();
             $Detail_carray = [];
+            $this->primeFileUrls($results, (int) $yearId, 0);   // 15 Dec 2026 (app speed): all photos checked on S3 at once
             foreach ($results as $row) {
                 $rowArr = (array) $row;
                 // Resolve file URLs to S3
@@ -350,6 +351,7 @@ class TeamListController extends BaseMobileController
             }
 
             $Detail_carray = [];
+            $this->primeFileUrls($results, (int) $yearId, 0);   // 15 Dec 2026 (app speed): all photos checked on S3 at once
             foreach ($results as $row) {
                 $rowArr = (array) $row;
                 // Resolve file URLs to S3

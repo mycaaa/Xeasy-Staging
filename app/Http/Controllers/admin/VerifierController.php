@@ -3647,13 +3647,20 @@ class VerifierController extends Controller
             }
             $claims = $uniqueClaims;
 
+            // 15 Dec 2026 (screen speed): the files of all the claims in one query, checked on S3 together (parallel)
+            // instead of one claim / one file after the other; eligibility once per employee, attendance once per date
+            $uploads = $this->uploadsFor(array_map(fn ($c) => (int) $c->ExpId, $claims), (int) $yearId);
+            $base = $this->getExpenseBasePath();
+            \App\Support\ClaimStorage::primeLocate($uploads->flatten()->map(fn ($u) => "{$base}/{$yearId}/{$empId}/{$u->FileName}")->all());
+            $elig = getUserExpEligibility($empId);
+            $att = [];
             $processedClaims = [];
             foreach ($claims as $claim) {
-                $claim->file_preview = $this->getFilePreview($claim->ExpId, $yearId, $empId);
+                $claim->file_preview = $this->getFilePreview($claim->ExpId, $yearId, $empId, $uploads->get((int) $claim->ExpId, collect()));
                 $claim->with_driver = $this->getWithDriverBadge($claim);
                 $claim->km_details = $this->getKmDetails($claim, $yearId);
-                $claim->emp_att_status = getUserAttStatus($empId, $claim->BillDate);
-                $claim->emp_elig = getUserExpEligibility($empId);
+                $claim->emp_att_status = $att[(string) $claim->BillDate] ??= getUserAttStatus($empId, $claim->BillDate);
+                $claim->emp_elig = $elig;
                 $claim->stay_details = ($empId);
                 $processedClaims[] = $claim;
             }
@@ -3705,9 +3712,21 @@ class VerifierController extends Controller
      * there are more (e.g. opening and closing odometer), < > arrows and a 1/2 counter switch between them in place.
      * The click-to-zoom on each photo is unchanged; one file shows exactly as before (no arrows).
      */
-    private function getFilePreview($expId, $yearId, $empId)
+    /** 15 Dec 2026: the files of many claims in one query, grouped by ExpId (in upload order). */
+    private function uploadsFor(array $expIds, int $yearId)
     {
-        $uploads = DB::connection(session('expense_connection'))->table("y{$yearId}_claimuploads")->where('ExpId', $expId)
+        if (! $expIds) {
+            return collect();
+        }
+
+        return DB::connection(session('expense_connection'))->table("y{$yearId}_claimuploads")->whereIn('ExpId', $expIds)
+            ->where('FileName', '!=', '')->orderBy('UploadSequence')->orderBy('cuId')->get(['ExpId', 'FileName'])
+            ->groupBy(fn ($u) => (int) $u->ExpId);
+    }
+
+    private function getFilePreview($expId, $yearId, $empId, $uploads = null)
+    {
+        $uploads ??= DB::connection(session('expense_connection'))->table("y{$yearId}_claimuploads")->where('ExpId', $expId)
             ->where('FileName', '!=', '')->orderBy('UploadSequence')->orderBy('cuId')->get(['FileName']);
         if ($uploads->isEmpty()) {
             return '<span class="text-muted"></span>';
