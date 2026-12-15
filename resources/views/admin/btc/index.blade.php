@@ -102,6 +102,7 @@
                         </div>
                         <input type="hidden" id="btcRoute" value="{{ array_key_first($routes) }}">
                     </div>
+                    <div class="col-12 small text-primary" id="btcBookMinHint" style="display:none"><i class="ri-calendar-event-line"></i> Admin booking: choose a date on or after <b>{{ \App\Services\Btc\BtcCalendar::earliestBookingDate()->format('d-m-Y') }}</b> (at least {{ \App\Services\Btc\BtcCalendar::leadDays() }} working days' notice).</div>
                     <div class="col-12 small text-muted">Raised for: <strong id="btcFor">{{ auth()->user()->name }}</strong> · {{ session('company_name', 'VNR Seeds') }} · department from HR</div>
                     <div class="col-md-6"><label class="btc-label">Category</label>
                         <select class="form-select form-select-sm" name="category" id="btcCategory">@foreach ($categories as $k => $l)<option value="{{ $k }}">{{ $l }}</option>@endforeach</select></div>
@@ -133,7 +134,10 @@
                         <select class="form-select form-select-sm" name="travel_class" id="btcClass"><option value="">— choose —</option></select><div class="form-text" id="btcClassHint"></div></div>
                     {{-- BTC-PAX-01 (26 Nov 2026, testing point 24): No. of pax as a list to pick from (it was a bare number box) --}}
                     <div class="col-md-2 btc-nobus"><label class="btc-label" for="btcPax">No. of pax</label><select class="form-select form-select-sm" name="pax_count" id="btcPax">@for ($i = 1; $i <= 100; $i++)<option value="{{ $i }}">{{ $i }}</option>@endfor</select></div>
-                    <div class="col-md-6 btc-nobus"><label class="btc-label">Employees (code or name)</label><select class="form-select form-select-sm" name="travellers[]" id="btcTravellers" multiple></select></div>
+                    <div class="col-md-6 btc-nobus"><label class="btc-label d-flex justify-content-between">Employees (code or name)
+                            <button type="button" class="btn btn-link btn-sm p-0" id="btcMyTeamBtn"><i class="ri-team-line"></i> Show My Team</button></label>
+                        <select class="form-select form-select-sm" name="travellers[]" id="btcTravellers" multiple></select>
+                        <div id="btcMyTeamInline" class="border rounded p-2 mt-1 small" style="display:none;max-height:180px;overflow:auto"></div></div>
                     <div class="col-md-4 btc-nobus"><label class="btc-label" for="btcGuests">Guests (names, comma-separated)</label><input class="form-control form-control-sm" name="guests" id="btcGuests" maxlength="500" placeholder="e.g. Dealer Ram Kumar, Farmer Suresh"></div>
                     {{-- 8 Dec 2026 (point 81): are you one of the persons? every declared PAX must be named --}}
                     <div class="col-12 btc-nobus"><div class="d-flex flex-wrap align-items-center gap-3 small">
@@ -148,6 +152,9 @@
                         <div class="form-text" id="btcVendorHint"></div></div>
                     <div class="col-md-6 btc-newvendor btc-nota"><label class="btc-label">New vendor name (<a href="https://connect.vnrin.in/register" target="_blank" rel="noopener">for registration click here</a>)</label><input class="form-control form-control-sm" name="vendor_name"></div>
                     <div class="col-md-6 btc-newvendor btc-nota"><label class="btc-label">New vendor GSTIN</label><input class="form-control form-control-sm" name="vendor_gstin" maxlength="20"></div>
+                    {{-- point 107 (15 Dec 2026): item-wise estimate (hotel, food, board room, projector ...) --}}
+                    <div class="col-12 btc-est" style="display:none"><button type="button" class="btn btn-sm btn-outline-primary" id="btcEstBtn"><i class="ri-list-check-2"></i> Item-wise estimate</button>
+                        <span class="small text-muted ms-2" id="btcEstSum"></span><input type="hidden" name="estimate_items" id="btcEstItems"></div>
                     <div class="col-md-4 btc-b"><label class="btc-label">Quotation amount (₹)</label><input type="number" step="0.01" min="0" max="9999999.99" class="form-control form-control-sm" name="quotation_amount"></div>
                     <div class="col-md-4 btc-b"><label class="btc-label">Advance required (₹)</label><input type="number" step="0.01" min="0" max="9999999.99" class="form-control form-control-sm" name="advance_amount"></div>
                     <div class="col-md-4 btc-air btc-pnr"><label class="btc-label">PNR</label><input class="form-control form-control-sm" name="pnr" maxlength="20"></div>
@@ -172,6 +179,27 @@
         </form>
     </div></div>
 </div>
+{{-- point 109 (15 Dec 2026): a manager's team of more than 10 - compact searchable list with tick boxes --}}
+<div class="modal fade" id="btcTeamModal" tabindex="-1" aria-labelledby="btcTeamTitle" aria-hidden="true" style="z-index:1065"><div class="modal-dialog modal-dialog-scrollable"><div class="modal-content">
+    <div class="modal-header py-2"><h6 class="modal-title" id="btcTeamTitle">My team</h6><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+    <div class="modal-body py-2">
+        <div class="d-flex gap-2 mb-2"><input class="form-control form-control-sm" id="btcTeamFind" placeholder="Search code or name" aria-label="Search team members">
+            <button type="button" class="btn btn-sm btn-light text-nowrap" id="btcTeamAll">Tick shown</button></div>
+        <div id="btcTeamList" class="small"></div>
+    </div>
+    <div class="modal-footer py-2"><span class="small text-muted me-auto" id="btcTeamCount"></span><button type="button" class="btn btn-sm btn-primary" id="btcTeamDone">Add ticked</button></div>
+</div></div></div>
+{{-- point 107 (15 Dec 2026): item-wise estimate --}}
+<div class="modal fade" id="btcEstModal" tabindex="-1" aria-labelledby="btcEstTitle" aria-hidden="true" style="z-index:1065"><div class="modal-dialog"><div class="modal-content">
+    <div class="modal-header py-2"><h6 class="modal-title" id="btcEstTitle">Item-wise estimate</h6><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+    <div class="modal-body py-2">
+        <table class="table table-sm align-middle mb-1"><thead><tr><th>Expense head / item</th><th class="text-end" style="width:9rem">Estimated ₹</th><th style="width:2rem"></th></tr></thead><tbody id="btcEstRows"></tbody>
+            <tfoot><tr><th class="text-end">Total</th><th class="text-end" id="btcEstTotal">0.00</th><th></th></tr></tfoot></table>
+        <datalist id="btcEstHeads"><option>Hotel</option><option>Food</option><option>Board Room</option><option>Projector</option><option>Sound system</option><option>Banner / printing</option><option>Transport</option><option>Gifts / kits</option></datalist>
+        <button type="button" class="btn btn-sm btn-link px-0" id="btcEstAdd"><i class="ri-add-line"></i> Add item</button>
+    </div>
+    <div class="modal-footer py-2"><span class="small text-muted me-auto">The total goes into the estimated / quotation amount.</span><button type="button" class="btn btn-sm btn-primary" id="btcEstSave">Use this estimate</button></div>
+</div></div></div>
 
 <datalist id="btcVendorNames">@foreach ($vendors as $v)<option value="{{ $v['name'] }}"></option>@endforeach</datalist>
 
@@ -224,7 +252,8 @@ $(function () {
     ];
     const COL_KEY = 'xeasy.btc.req.cols';
     let shown = (() => { try { const v = JSON.parse(localStorage.getItem(COL_KEY) || 'null'); if (Array.isArray(v)) return v; } catch (e) {} return COLS.filter(c => c.on).map(c => c.k); })();
-    const isOn = c => c.fixed || (shown.includes(c.k) && !(c.emp && tab === 'mine'));   // BTC-REQ-10: own requests - no employee column
+    // BTC-REQ-10: own requests - no employee column; point 108 (15 Dec 2026): the manager's approval list always shows the purpose
+    const isOn = c => c.fixed || (c.k === 'purpose' && tab === 'approvals') || (shown.includes(c.k) && !(c.emp && tab === 'mine'));
     $('#btcCols').html(COLS.filter(c => !c.fixed).map(c => `<label class="d-flex align-items-center gap-2 py-1"><input type="checkbox" class="form-check-input m-0" value="${c.k}" ${shown.includes(c.k) ? 'checked' : ''}>${esc(c.l)}</label>`).join('')
         + '<button type="button" class="btn btn-link btn-sm p-0 mt-1" id="btcColsReset">Default columns</button>');
     $('#btcCols').on('change', 'input', function () { shown = $('#btcCols input:checked').map((i, el) => el.value).get(); try { localStorage.setItem(COL_KEY, JSON.stringify(shown)); } catch (e) {} draw(); });
@@ -372,9 +401,20 @@ $(function () {
         // BTC-REQ-25: PNR only for Air with "Advance Required" (the employee has the ticket); hidden for Admin Booking
         const pnr = c === 'air' && r === 'employee_advance'; $('.btc-pnr').toggle(pnr); if (!pnr) $('[name=pnr]').val('');
         $('#btcFiles').html(fileRow(r === 'employee_advance' ? 'quotation' : (r === 'direct_bill' ? 'bill' : 'supporting')));
+        // point 110 (15 Dec 2026): Admin Booking Required - dates only after the minimum working-day notice
+        const minD = r === 'admin_booking' ? BOOK_MIN : '';
+        $('[name=travel_date],[name=service_from],[name=service_to],[name=return_date]').each(function () {
+            if (minD) { $(this).attr('min', minD); if (this.value && this.value < minD) this.value = ''; } else if (this.name !== 'return_date') $(this).removeAttr('min');
+        });
+        $('#btcBookMinHint').toggle(r === 'admin_booking');
+        // point 107: item-wise estimate for a meeting with an advance
+        $('.btc-est').toggle(r === 'employee_advance');
+        if (SHAPE_READY && r === 'employee_advance' && c === 'meeting' && !estItems().length && !$('#btcEstModal').hasClass('show')) openEst();
     }
-    $('#btcCategory, #btcVendor').on('change', shape); $(document).on('change', '[name=trip_type]', shape); shape();
-    $('#btcGo').on('change', function () { $('#btcRet').attr('min', this.value); });
+    const BOOK_MIN = @json(\App\Services\Btc\BtcCalendar::earliestBookingDate()->toDateString());
+    let SHAPE_READY = false;
+    $('#btcCategory, #btcVendor').on('change', shape); $(document).on('change', '[name=trip_type]', shape); shape(); SHAPE_READY = true;
+    $('#btcGo').on('change', function () { $('#btcRet').attr('min', this.value > (BOOK_MIN && $('#btcRoute').val() === 'admin_booking' ? BOOK_MIN : '') ? this.value : BOOK_MIN); });
     // ---- BTC-BUS-01 (testing point 27): passengers and eligibility-based class ----
     const eligOf = ids => ids.length ? $.getJSON('{{ route('btc.bus-eligibility') }}', {ids: ids.join(',')}).then(r => { (r || []).forEach(x => busElig[x.employee_id] = x); }) : $.Deferred().resolve();
     function busPassengers() {
@@ -417,6 +457,57 @@ $(function () {
     $('#btcAddFile').on('click', () => $('#btcFiles').append(fileRow('supporting')));
     // BTC-REQ-20: employees by code or name
     $('#btcTravellers').select2({dropdownParent: $('#btcNewModal'), width: '100%', placeholder: 'Type employee code or name', ajax: {url: '{{ route('btc.approvers') }}', delay: 250, data: p => ({q: p.term}), processResults: d => ({results: d})}, minimumInputLength: 2});
+    // point 109 (15 Dec 2026): Show My Team - tick team members instead of typing each name (up to 10 inline, more in a list)
+    let TEAM = null;
+    const addTrav = (id, text) => { const $s = $('#btcTravellers'); if (!$s.find('option[value="' + id + '"]').length) $s.append(new Option(text, id, false, false)); };
+    const travSel = () => ($('#btcTravellers').val() || []).map(String);
+    const teamRow = e => `<label class="d-flex align-items-center gap-2 py-1"><input type="checkbox" class="form-check-input m-0 btc-tm" value="${e.id}" data-text="${esc(e.text)}" ${travSel().includes(String(e.id)) ? 'checked' : ''}>${esc(e.text)}${e.direct ? '' : ' <span class="text-muted">(indirect)</span>'}</label>`;
+    function setTeamPick(id, text, on) {
+        const cur = travSel().filter(x => x !== String(id));
+        if (on) { addTrav(id, text); cur.push(String(id)); }
+        $('#btcTravellers').val(cur).trigger('change');
+    }
+    $('#btcMyTeamBtn').on('click', function () {
+        const go = () => {
+            if (!TEAM.length) { Swal.fire('No team', 'Nobody reports to you in HR records.', 'info'); return; }
+            if (TEAM.length <= 10) { const $i = $('#btcMyTeamInline'); $i.html(TEAM.map(teamRow).join('')).toggle(); return; }
+            $('#btcTeamFind').val(''); $('#btcTeamList').html(TEAM.map(teamRow).join('')); $('#btcTeamCount').text(TEAM.length + ' in your team');
+            bootstrap.Modal.getOrCreateInstance(document.getElementById('btcTeamModal')).show();
+        };
+        if (TEAM) return go();
+        $(this).prop('disabled', true);
+        $.getJSON('{{ route('btc.my-team') }}').done(r => { TEAM = r || []; go(); }).fail(() => Swal.fire('Not loaded', 'Your team could not be loaded. Please try again.', 'error')).always(() => $(this).prop('disabled', false));
+    });
+    $(document).on('change', '#btcMyTeamInline .btc-tm', function () { setTeamPick(this.value, $(this).data('text'), this.checked); });
+    $('#btcTeamFind').on('input', function () { const q = this.value.toLowerCase().trim(); $('#btcTeamList label').each(function () { $(this).toggle(!q || this.textContent.toLowerCase().includes(q)); }); });
+    $('#btcTeamAll').on('click', () => $('#btcTeamList label:visible .btc-tm').prop('checked', true));
+    $('#btcTeamDone').on('click', function () {
+        const keep = travSel().filter(id => !TEAM.some(e => String(e.id) === id));
+        $('#btcTeamList .btc-tm:checked').each(function () { addTrav(this.value, $(this).data('text')); keep.push(String(this.value)); });
+        $('#btcTravellers').val(keep).trigger('change');
+        bootstrap.Modal.getInstance(document.getElementById('btcTeamModal')).hide();
+    });
+    // point 107 (15 Dec 2026): item-wise estimate for a meeting (or any advance request)
+    const estRow = (h = '', a = '') => `<tr><td><input class="form-control form-control-sm btc-esth" list="btcEstHeads" maxlength="60" value="${esc(h)}" aria-label="Expense head"></td><td><input type="number" step="0.01" min="0" max="9999999.99" class="form-control form-control-sm text-end btc-esta" value="${esc(a)}" aria-label="Estimated amount"></td><td><button type="button" class="btn btn-link btn-sm text-danger p-0 btc-estdel" aria-label="Remove item">×</button></td></tr>`;
+    function estItems() { try { return JSON.parse($('#btcEstItems').val() || '[]'); } catch (e) { return []; } }
+    const estTotal = () => { let t = 0; $('#btcEstRows .btc-esta').each(function () { t += parseFloat(this.value || 0) || 0; }); $('#btcEstTotal').text(fmt(t)); return t; };
+    function openEst() {
+        const it = estItems();
+        $('#btcEstRows').html((it.length ? it : [{h: 'Hotel'}, {h: 'Food'}, {h: 'Board Room'}, {h: 'Projector'}]).map(x => estRow(x.h, x.a ?? '')).join('')); estTotal();
+        bootstrap.Modal.getOrCreateInstance(document.getElementById('btcEstModal')).show();
+    }
+    $('#btcEstBtn').on('click', openEst);
+    $('#btcEstAdd').on('click', () => { $('#btcEstRows').append(estRow()); });
+    $(document).on('click', '.btc-estdel', function () { $(this).closest('tr').remove(); estTotal(); });
+    $(document).on('input', '#btcEstRows input', estTotal);
+    $('#btcEstSave').on('click', function () {
+        const it = $('#btcEstRows tr').map(function () { const h = $(this).find('.btc-esth').val().trim(), a = parseFloat($(this).find('.btc-esta').val() || 0) || 0; return h && a > 0 ? {h, a: Math.round(a * 100) / 100} : null; }).get();
+        $('#btcEstItems').val(it.length ? JSON.stringify(it) : '');
+        const t = it.reduce((s, x) => s + x.a, 0);
+        $('#btcEstSum').text(it.length ? it.length + ' item(s), total ₹' + fmt(t) : '');
+        if (it.length) { $('[name=estimated_amount]').val(t.toFixed(2)); if (!$('[name=quotation_amount]').val()) $('[name=quotation_amount]').val(t.toFixed(2)); }
+        bootstrap.Modal.getInstance(document.getElementById('btcEstModal')).hide();
+    });
     // 8 Dec 2026 (point 81): persons accounted for = employees named + guests named + you (when included)
     const MY_EMP_ID = '{{ (int) (auth()->user()->employee_id ?? 0) }}';
     function paxTally() {
@@ -476,6 +567,7 @@ $(function () {
         $('#btcNewForm').find('input:not([type=hidden]):not([type=radio]):not([type=checkbox]), textarea').val('');
         $('#btcPax').val('1');
         $('#btcPassengers').empty(); $('#btcSelfInfo').text('—'); $('#btcBookFor').val('');   // BTC-BUS-01
+        $('#btcEstItems').val(''); $('#btcEstSum').text(''); $('#btcMyTeamInline').hide().empty();   // points 107 / 109
         $('#btcNewForm select:not(#btcVendor):not(#btcTravellers)').each(function () { this.selectedIndex = 0; $(this).trigger('change.select2'); });
         const $r = $('.btc-route-radio'); $r.prop('checked', false); $r.first().prop('checked', true);
         $('#btcRoute').val($r.first().val() || $('#btcRoute').attr('value'));

@@ -270,7 +270,14 @@ class BtcPagesController extends Controller
         $values = collect($fields)->map(fn ($f, $k) => config('btc.'.$k));
         $logs = \Illuminate\Support\Facades\Schema::hasTable('btc_setting_logs') ? DB::table('btc_setting_logs')->orderByDesc('id')->limit(50)->get() : collect();
 
-        return view('admin.btc.pages.settings', ['fields' => $fields, 'values' => $values, 'logs' => $logs,
+        // point 106: who can be a Level 2 booking admin - users with the Admin Booking Queue right
+        $bookingAdmins = collect();
+        try {
+            $bookingAdmins = \App\Models\User::permission('btc.booking')->orderBy('name')->get(['id', 'name']);
+        } catch (\Throwable $e) {
+        }
+
+        return view('admin.btc.pages.settings', ['fields' => $fields, 'values' => $values, 'logs' => $logs, 'bookingAdmins' => $bookingAdmins,
             'natures' => collect(config('btc.tds_natures'))->map(fn ($n) => $n['label'])]);
     }
 
@@ -498,10 +505,11 @@ class BtcPagesController extends Controller
             return $this->notReady();
         }
         // BTC-V2 (19 Nov 2026): also the bills the Admin handed over to DMS (physical bill handover status)
-        $show = in_array($request->input('show'), ['to_book', 'booked', 'completed', 'to_dms', 'cancelled'], true) ? $request->input('show') : 'to_book';
+        $show = in_array($request->input('show'), ['to_book', 'l2_review', 'booked', 'completed', 'to_dms', 'cancelled'], true) ? $request->input('show') : 'to_book';
         $base = fn () => $this->cases()->where('route', 'admin_booking');
         $counts = [
             'to_book' => $base()->where('status', 'booking_requested')->count(),
+            'l2_review' => $base()->where('status', 'booking_review')->count(),   // point 106
             'booked' => $base()->where('status', 'booked')->whereNull('activity_completed_on')->count(),
             'completed' => $base()->where('status', 'booked')->whereNotNull('activity_completed_on')->count(),
             'to_dms' => $base()->whereIn('status', ['bill_with_dms', 'bill_with_finance'])->count(),
@@ -510,6 +518,7 @@ class BtcPagesController extends Controller
         $q = $base();
         match ($show) {
             'to_book' => $q->where('status', 'booking_requested'),
+            'l2_review' => $q->where('status', 'booking_review'),
             'booked' => $q->where('status', 'booked')->whereNull('activity_completed_on'),
             'completed' => $q->where('status', 'booked')->whereNotNull('activity_completed_on'),
             'to_dms' => $q->whereIn('status', ['bill_with_dms', 'bill_with_finance']),

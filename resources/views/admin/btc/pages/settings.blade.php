@@ -19,7 +19,16 @@
                                 <label class="form-check mt-2"><input type="checkbox" class="form-check-input" name="{{ $name }}" value="1" @checked($values[$k])> {{ $label }}</label>
                             @else
                                 <label class="form-label small mb-1" for="s_{{ $name }}">{{ $label }}</label>
-                                @if ($type === 'nature')
+                                @if ($type === 'users')
+                                    @php($picked = array_filter(array_map('intval', explode(',', (string) $values[$k]))))
+                                    <div class="border rounded p-2" style="max-height:160px;overflow:auto">
+                                        @forelse ($bookingAdmins as $ba)
+                                            <label class="form-check small mb-1"><input type="checkbox" class="form-check-input" name="{{ $name }}[]" value="{{ $ba->id }}" @checked(in_array((int) $ba->id, $picked, true))> {{ $ba->name }}</label>
+                                        @empty
+                                            <div class="small text-muted">Nobody has the Admin Booking Queue right yet (BTC Roles &amp; Access).</div>
+                                        @endforelse
+                                    </div>
+                                @elseif ($type === 'nature')
                                     <select class="form-select form-select-sm" id="s_{{ $name }}" name="{{ $name }}">@foreach ($natures as $nk => $nl)<option value="{{ $nk }}" @selected($values[$k] === $nk)>{{ $nl }}</option>@endforeach</select>
                                 @else
                                     <input class="form-control form-control-sm" id="s_{{ $name }}" name="{{ $name }}" type="{{ $type === 'int' ? 'number' : 'text' }}" @if ($type === 'int') min="0" @endif value="{{ $values[$k] }}">

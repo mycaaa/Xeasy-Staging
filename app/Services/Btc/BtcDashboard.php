@@ -29,6 +29,7 @@ class BtcDashboard
         'class_approval' => ['Higher class - manager approval', 'requests', 'btc.index', ['tab' => 'approvals'], 'Reporting manager'],
         'returned' => ['Returned for correction', 'requests', 'btc.register', ['set' => 'returned'], 'Requester'],
         'booking_requested' => ['Admin booking', 'requests', 'btc.booking', [], 'BTC Admin'],
+        'booking_review' => ['Booking Level 2 review', 'requests', 'btc.booking', ['show' => 'l2_review'], 'BTC Admin Level 2'],   // point 106
         'advance_requested' => ['Advance approval / payment', 'advance requests', 'btc.advance-approval', [], 'Finance (advance)'],
         'advance_paid' => ['Bill submission (advance paid)', 'requests', 'btc.register', ['status' => 'advance_paid'], 'Requester'],
         'booked' => ['Service / bill submission (booked)', 'requests', 'btc.register', ['status' => 'booked'], 'Admin / requester'],

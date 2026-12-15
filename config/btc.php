@@ -118,6 +118,7 @@ return [
         'draft' => 'Draft',
         'pending_manager' => 'Waiting for manager approval',
         'booking_requested' => 'Waiting for admin booking',
+        'booking_review' => 'Booked - Level 2 admin review',   // point 106
         'class_approval' => 'Higher class - waiting for manager',   // BTC-BUS-01
         'advance_requested' => 'Advance requested',
         'advance_paid' => 'Advance paid',
@@ -147,7 +148,7 @@ return [
 
     // BTC-UI-01 (26 Nov 2026, testing point 22): the colour family of each status pill (words always shown with it)
     'status_tones' => [
-        'draft' => 'draft', 'pending_manager' => 'wait', 'booking_requested' => 'admin', 'advance_requested' => 'wait', 'advance_paid' => 'admin',
+        'draft' => 'draft', 'pending_manager' => 'wait', 'booking_requested' => 'admin', 'booking_review' => 'admin', 'advance_requested' => 'wait', 'advance_paid' => 'admin',
         'booked' => 'admin', 'bill_with_dms' => 'admin', 'bill_with_finance' => 'fin', 'pending_receipt' => 'admin', 'scanned' => 'fin', 'bill_submitted' => 'fin', 'extracted' => 'fin',
         'finance_verified' => 'fin', 'focus_done' => 'fin', 'fin_approved' => 'fin', 'paid' => 'done', 'closed' => 'done',
         'returned' => 'back', 'rejected' => 'back', 'cancelled' => 'stop', 'class_approval' => 'wait',
@@ -167,7 +168,7 @@ return [
     'pending_dept' => [
         'draft' => 'Requester', 'returned' => 'Requester', 'advance_paid' => 'Requester',
         'pending_manager' => 'Manager', 'class_approval' => 'Manager',
-        'booking_requested' => 'Admin', 'bill_with_dms' => 'DMS',
+        'booking_requested' => 'Admin', 'booking_review' => 'Admin', 'bill_with_dms' => 'DMS',
         'advance_requested' => 'Finance', 'bill_with_finance' => 'Finance', 'pending_receipt' => 'Finance', 'scanned' => 'Punch', 'extracted' => 'Finance',
         'finance_verified' => 'Finance', 'focus_done' => 'Finance', 'bill_submitted' => 'Punch',
         'fin_approved' => 'Treasury', 'paid' => 'Accounts',
@@ -211,6 +212,13 @@ return [
     'class_categories' => ['bus'],          // the travel class is asked (and checked against eligibility) only for Bus
     'vehicle_categories' => ['vehicle'],    // pickup time and vehicle type (Sedan / SUV); one-way only
     'vehicle_types' => ['Sedan', 'SUV'],
+    // point 110 (15 Dec 2026): Admin Booking Required - minimum notice in working days (weekly off Sunday; company
+    // holidays as Y-m-d, comma-separated in BTC_HOLIDAYS)
+    'admin_booking_lead_working_days' => (int) env('BTC_ADMIN_BOOKING_LEAD_DAYS', 3),
+    // point 106 (15 Dec 2026): two-level admin booking - set on BTC Settings (Level 2 admins = user ids)
+    'booking' => ['two_level' => (bool) env('BTC_BOOKING_TWO_LEVEL', true), 'l2_users' => ''],
+    'weekly_off' => [0],
+    'holidays' => array_values(array_filter(array_map('trim', explode(',', (string) env('BTC_HOLIDAYS', ''))))),
     'bus_classes' => ['Non-AC' => 1, 'AC' => 2],   // higher number = higher class
     // BTC-PUNCH-02 (25 Nov 2026, testing point 17): the punch form of each type in the layout of the 19 Nov spec - header
     // fields, then repeatable tables (journey legs, rooms, line items) with their totals. Keys of the header fields

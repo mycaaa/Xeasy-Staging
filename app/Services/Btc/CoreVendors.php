@@ -10,7 +10,8 @@ use Illuminate\Support\Facades\Schema;
  * BTC-VENDOR-CORE-01 (20 Nov 2026, BTC requirement sheet item 29): the BTC vendor list comes from the core
  * application (core.vnrin.in/api/btc_vendor, header "api-key"). The list is copied into btc_core_vendors (daily and
  * from BTC Settings > "Sync vendors now"); the forms read the copy, so a slow or unreachable core never blocks a
- * request. Bank account, Aadhaar, mobile and e-mail are not kept (BTC makes no bank file).
+ * request. Bank account and Aadhaar are not kept (BTC makes no bank file); mobile and e-mail are kept for the booking
+ * form's vendor contact (point 104, 15 Dec 2026).
  * Vendor ids on the forms: "C<core id>" for a core vendor; a number for an old vendor_list row (old cases).
  */
 class CoreVendors
@@ -64,6 +65,9 @@ class CoreVendors
                 'city' => mb_substr((string) ($v['city'] ?? ''), 0, 100) ?: null,
                 'state_name' => mb_substr((string) ($v['state_name'] ?? ''), 0, 100) ?: null,
                 'msme_number' => mb_substr((string) ($v['msme_number'] ?? ''), 0, 40) ?: null,
+                // point 104 (15 Dec 2026): vendor contact for the booking form (mobile / e-mail from the hotel master)
+                ...(Schema::hasColumn('btc_core_vendors', 'mobile') ? ['mobile' => mb_substr(preg_replace('/[^0-9+]/', '', (string) ($v['mobile'] ?? '')), 0, 20) ?: null,
+                    'email' => filter_var(trim((string) ($v['email'] ?? '')), FILTER_VALIDATE_EMAIL) ?: null] : []),
                 'active' => 1, 'synced_at' => $now, 'updated_at' => $now,
             ];
             $id = (int) $v['id'];
@@ -93,9 +97,12 @@ class CoreVendors
     /** Vendors for the BTC forms: [{id, code, name, gst, types}] */
     public static function forForm(): array
     {
-        return DB::table('btc_core_vendors')->where('active', 1)->orderBy('name')->get(['id', 'code', 'name', 'gstin', 'category', 'city'])
+        $contact = Schema::hasColumn('btc_core_vendors', 'mobile');
+
+        return DB::table('btc_core_vendors')->where('active', 1)->orderBy('name')->get(array_merge(['id', 'code', 'name', 'gstin', 'category', 'city'], $contact ? ['mobile', 'email'] : []))
             ->filter(fn ($r) => ! in_array($r->category, (array) config('btc.core_vendors.not_btc', []), true))
-            ->map(fn ($r) => ['id' => 'C'.$r->id, 'code' => $r->code, 'name' => $r->name, 'gst' => (string) $r->gstin, 'types' => self::typesOf((string) $r->category)])
+            ->map(fn ($r) => ['id' => 'C'.$r->id, 'code' => $r->code, 'name' => $r->name, 'gst' => (string) $r->gstin, 'types' => self::typesOf((string) $r->category),
+                'mobile' => $contact ? (string) $r->mobile : '', 'email' => $contact ? (string) $r->email : ''])
             ->values()->all();
     }
 

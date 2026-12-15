@@ -271,6 +271,7 @@ class BtcController extends Controller
             'guests' => 'nullable|string|max:500',
             'self_included' => 'nullable|in:0,1',                     // 8 Dec 2026 (point 81)
             'request_remarks' => 'nullable|string|max:1000',          // BTC-REQ-25
+            'estimate_items' => 'nullable|string|max:4000',            // point 107: [{"h": head, "a": amount}]
         ], ['*.max' => 'The amount cannot be more than ₹99,99,999.99.', '*.decimal' => 'Use at most two decimals.']);
         if (! empty($v['quotation_amount']) && (float) ($v['advance_amount'] ?? 0) > (float) $v['quotation_amount']) {
             return response()->json(['success' => false, 'message' => 'Advance needed cannot be more than the quotation amount.'], 422);   // BTC-AMT-01
@@ -307,6 +308,14 @@ class BtcController extends Controller
             $v['service_to'] = $v['return_date'] ?: $v['travel_date'];
         } else {
             $v['travel_from'] = $v['travel_to'] = $v['trip_type'] = $v['return_date'] = null;
+        }
+        // point 110 (15 Dec 2026): Admin Booking Required - booking date only after the minimum working-day notice
+        if ($v['route'] === 'admin_booking' && ! empty($v['service_from'])
+            && \Carbon\Carbon::parse($v['service_from'])->lt(\App\Services\Btc\BtcCalendar::earliestBookingDate())) {
+            $e = \App\Services\Btc\BtcCalendar::earliestBookingDate();
+
+            return response()->json(['success' => false, 'message' => 'Admin booking: choose a date on or after '.$e->format('d-m-Y')
+                .' (at least '.\App\Services\Btc\BtcCalendar::leadDays().' working days\' notice; today and the next working days are not allowed).'], 422);
         }
         // BTC-BUS-01: Self = the requester alone; Team + Guest = each passenger an employee (from the master) or a guest
         // by name; the class asked for may not be above what every employee passenger is eligible for
@@ -462,7 +471,8 @@ class BtcController extends Controller
             ] : []) + (\Illuminate\Support\Facades\Schema::hasColumn('btc_cases', 'request_remarks') ? ['request_remarks' => trim((string) ($v['request_remarks'] ?? '')) ?: null] : [])
               + (\Illuminate\Support\Facades\Schema::hasColumn('btc_cases', 'trip_type') ? ['travel_from' => $v['travel_from'] ?? null, 'travel_to' => $v['travel_to'] ?? null,
                   'trip_type' => $v['trip_type'] ?? null, 'return_date' => $v['return_date'] ?? null] : [])   // BTC-TRIP-01
-              + ($bus && \Illuminate\Support\Facades\Schema::hasColumn('btc_cases', 'booking_for') ? $bus : []));   // BTC-BUS-01
+              + ($bus && \Illuminate\Support\Facades\Schema::hasColumn('btc_cases', 'booking_for') ? $bus : [])   // BTC-BUS-01
+              + (\Illuminate\Support\Facades\Schema::hasColumn('btc_cases', 'estimate_items') ? ['estimate_items' => self::estimateItems($v['estimate_items'] ?? null)] : []));   // point 107
             $c->case_no = sprintf('BTC/%s/%05d', now('Asia/Kolkata')->format('y'), $c->id);
             $c->save();
 
@@ -902,6 +912,47 @@ class BtcController extends Controller
         return DB::connection('hrims')->table('hrm_employee')->where('EmpStatus', 'A')
             ->where(fn ($w) => $w->where('EmpCode', 'like', "%{$s}%")->orWhere('Fname', 'like', "%{$s}%")->orWhere('Lname', 'like', "%{$s}%"))
             ->limit(20)->get([$request->boolean('codes') ? 'EmpCode as id' : 'EmployeeID as id', DB::raw("CONCAT(EmpCode,' - ',Fname,' ',Lname) as text")]);   // BTC-FLOW-18: codes for the Punch Screen
+    }
+
+    /** Point 107 (15 Dec 2026): the item-wise estimate as clean JSON [{"h": head, "a": amount}] (max 30 items), or null. */
+    public static function estimateItems($raw): ?string
+    {
+        $in = is_string($raw) ? json_decode($raw, true) : (is_array($raw) ? $raw : null);
+        if (! is_array($in)) {
+            return null;
+        }
+        $out = [];
+        foreach (array_slice($in, 0, 30) as $r) {
+            $h = mb_substr(trim(preg_replace('/\s+/', ' ', (string) ($r['h'] ?? ''))), 0, 60);
+            $a = round((float) ($r['a'] ?? 0), 2);
+            if ($h !== '' && $a > 0 && $a <= 9999999.99) {
+                $out[] = ['h' => $h, 'a' => $a];
+            }
+        }
+
+        return $out ? json_encode($out, JSON_UNESCAPED_UNICODE) : null;
+    }
+
+    /**
+     * Point 109 (15 Dec 2026): "Show My Team" on a new request - the signed-in manager's reporting team (all levels,
+     * active employees), for ticking several at once. Direct reports first, then by name.
+     */
+    public function myTeam()
+    {
+        $me = (int) (auth()->user()->employee_id ?? 0);
+        if (! $me) {
+            return response()->json([]);
+        }
+        $all = \App\Support\ReportingTree::descendants($me, true);
+        if (! $all) {
+            return response()->json([]);
+        }
+        $direct = array_flip(\App\Support\ReportingTree::directReports($me, true));
+
+        return response()->json(DB::connection('hrims')->table('hrm_employee')->where('EmpStatus', 'A')->whereIn('EmployeeID', array_slice($all, 0, 2000))
+            ->get(['EmployeeID', 'EmpCode', 'Fname', 'Lname'])
+            ->map(fn ($e) => ['id' => (int) $e->EmployeeID, 'text' => trim($e->EmpCode.' - '.$e->Fname.' '.$e->Lname), 'direct' => isset($direct[(int) $e->EmployeeID])])
+            ->sortBy(fn ($e) => ($e['direct'] ? '0' : '1').strtolower(substr($e['text'], strpos($e['text'], '-') + 1)))->values());
     }
 
     public function saveFiles(Request $request, BtcCase $c): void

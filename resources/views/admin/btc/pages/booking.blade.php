@@ -5,7 +5,7 @@
 <div class="page-content"><div class="container-fluid xe-screen btc-ui">
     @include('admin.btc.pages._nav', ['title' => 'Admin Booking Queue', 'icon' => 'ri-hotel-line', 'sub' => 'Requests with "Admin Booking Required": choose the vendor / hotel, confirm the booking, change or cancel it, mark the activity completed and record that the physical bill was handed over to DMS'])
     <div class="xe-seg mb-2">
-        @foreach (['to_book' => 'To book', 'booked' => 'Booked', 'completed' => 'Activity completed (bill to DMS)', 'to_dms' => 'Bill handed to DMS', 'cancelled' => 'Cancelled'] as $k => $l)
+        @foreach (['to_book' => 'To book', 'l2_review' => 'Level 2 review', 'booked' => 'Booked', 'completed' => 'Activity completed (bill to DMS)', 'to_dms' => 'Bill handed to DMS', 'cancelled' => 'Cancelled'] as $k => $l)
             <a href="{{ route('btc.booking', ['show' => $k]) }}" class="{{ $show === $k ? 'active' : '' }}">{{ $l }} <span class="badge bg-light text-dark">{{ $counts[$k] }}</span></a>
         @endforeach
     </div>
@@ -41,7 +41,7 @@
                     <td class="num {{ (float) $c->booking_amount > 0 ? '' : 'zero' }}">{{ $c->booking_amount !== null ? $inr($c->booking_amount) : '-' }}</td>
                     <td class="nw">{{ optional($c->booking_date)->format('d-m-Y') ?: '-' }}</td>
                     <td class="gs">{{ $c->statusPill() }}<span class="sub">{{ $c->activity_completed_on ? 'done '.$c->activity_completed_on->format('d-m-Y') : '' }}{{ $c->booking_status === 'modified' ? ' · changed' : '' }}{{ $c->bill_forwarded_dms_on ? ' · bill to DMS '.\Carbon\Carbon::parse($c->bill_forwarded_dms_on)->format('d-m-Y') : '' }}</span></td>
-                    <td><a class="xe-btn xe-btn-blue" href="{{ route('btc.index', ['case' => $c->id]) }}">{{ $show === 'to_book' ? 'Book' : 'Open' }}</a></td>
+                    <td><a class="xe-btn xe-btn-blue" href="{{ route('btc.index', ['case' => $c->id]) }}">{{ $show === 'to_book' ? 'Book' : ($show === 'l2_review' ? 'Review' : 'Open') }}</a></td>
                 </tr>
             @empty
                 <tr><td colspan="12" class="text-center text-muted py-3">Nothing here.</td></tr>

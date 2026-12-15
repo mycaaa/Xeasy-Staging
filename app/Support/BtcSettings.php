@@ -35,6 +35,11 @@ class BtcSettings
         foreach (config('btc.extraction.fields', []) as $k => $label) {
             $f["extraction.must.{$k}"] = ['Required before Verifier 1: '.$label, 'bool', 'Data extraction', ''];
         }
+        // points 106 / 110 (15 Dec 2026): two-level admin booking (Level 1 books, a Level 2 admin reviews and approves)
+        // and the minimum notice for an admin booking
+        $f['booking.two_level'] = ['Admin booking in two levels (Level 2 admin reviews each booking)', 'bool', 'Admin booking', 'Works only when at least one Level 2 admin is chosen below'];
+        $f['booking.l2_users'] = ['Level 2 booking admins (review and approve bookings)', 'users', 'Admin booking', 'A booking is approved by a Level 2 admin other than the one who booked it'];
+        $f['admin_booking_lead_working_days'] = ['Admin booking: minimum notice (working days)', 'int', 'Admin booking', 'Today and the next N working days cannot be chosen (Sunday off)'];
         $f['notify.enabled'] = ['Send hand-off and overdue mails', 'bool', 'Mails', 'To whoever acts next, and daily for stages past their time limit'];
         $f['notify.redirect_to'] = ['Test mode: send every mail to this address instead', 'text', 'Mails', 'Leave empty to mail the real people'];
         foreach (\App\Services\Btc\BtcNotifier::STAGES as $k => [$who, $days]) {
@@ -82,6 +87,20 @@ class BtcSettings
         foreach (self::fields() as $k => [$label, $type]) {
             $form = str_replace('.', '__', $k);
             if ($type !== 'bool' && ! array_key_exists($form, $input)) {
+                continue;
+            }
+            if ($type === 'users') {   // point 106: user ids, comma-separated (may be cleared)
+                $ids = array_values(array_unique(array_filter(array_map('intval', (array) ($input[$form] ?? [])))));
+                sort($ids);
+                $new = implode(',', $ids);
+                $oldS = (string) config('btc.'.$k);
+                if ($new !== $oldS) {
+                    DB::table(self::TABLE)->updateOrInsert(['key' => $k], ['value' => $new, 'updated_by' => $user->id ?? null, 'updated_at' => now()]);
+                    DB::table('btc_setting_logs')->insert(['key' => $k, 'old_value' => $oldS, 'new_value' => $new, 'user_id' => $user->id ?? null,
+                        'user_name' => $user->name ?? null, 'created_at' => now()]);
+                    config(['btc.'.$k => $new]);
+                    $changed[] = $label;
+                }
                 continue;
             }
             $raw = $type === 'bool' ? (! empty($input[$form]) ? '1' : '0') : (string) $input[$form];

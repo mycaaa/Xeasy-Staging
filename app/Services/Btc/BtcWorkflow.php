@@ -46,7 +46,11 @@ class BtcWorkflow
         'propose_class' => [['booking_requested'], 'btc.booking', 'class_approval'],
         'class_approve' => [['class_approval'], 'manager', 'booking_requested'],
         'class_reject' => [['class_approval'], 'manager', 'booking_requested'],
-        'cancel_booking' => [['booking_requested', 'booked'], 'btc.booking', 'cancelled'],
+        'cancel_booking' => [['booking_requested', 'booking_review', 'booked'], 'btc.booking', 'cancelled'],
+        // point 106 (15 Dec 2026): two-level admin booking - a Level 2 admin (BTC Settings) reviews the booking made by
+        // Level 1 and approves it (it then goes on as before: booked, or to the advance) or returns it to Level 1
+        'booking_l2_approve' => [['booking_review'], 'booking_l2', null],
+        'booking_l2_return' => [['booking_review'], 'booking_l2', 'booking_requested'],
         // BTC-REQ-19 (17 Nov 2026): the BTC admin changes the vendor before / after booking (reason logged)
         'change_vendor' => [['booking_requested', 'booked'], 'btc.booking', null],
         // BTC-V2: Admin records that the physical bill was handed over to DMS; DMS records receiving it and handing it to Finance
@@ -189,7 +193,7 @@ class BtcWorkflow
     }
 
     /** BTC-SOD-01: the steps a person may never take on a request that is his own (as employee or as the one who raised it). */
-    public const NOT_ON_OWN = ['manager_approve', 'manager_reject', 'manager_return', 'class_approve', 'class_reject', 'adv_fin_approve', 'adv_fin_reject', 'adv_instruct', 'advance_paid',
+    public const NOT_ON_OWN = ['booking_l2_approve', 'manager_approve', 'manager_reject', 'manager_return', 'class_approve', 'class_reject', 'adv_fin_approve', 'adv_fin_reject', 'adv_instruct', 'advance_paid',
         'verify1', 'verify1_return', 'verify1_reject', 'focus_entry', 'fin_approve', 'fin_return', 'fin_reject', 'pay_instruct', 'pay',
         'waive_document', 'release_hold'];
 
@@ -198,6 +202,18 @@ class BtcWorkflow
         $empId = (int) ($user->employee_id ?? 0);
 
         return ($empId > 0 && $empId === (int) $c->employee_id) || (int) ($user->id ?? 0) === (int) $c->created_by;
+    }
+
+    /** Point 106: Level 2 booking admins (user ids) from BTC Settings. */
+    public static function l2Users(): array
+    {
+        return array_values(array_filter(array_map('intval', explode(',', (string) config('btc.booking.l2_users', '')))));
+    }
+
+    /** Point 106: two-level admin booking is on (setting on, a Level 2 admin chosen, the database updated). */
+    public static function twoLevel(): bool
+    {
+        return (bool) config('btc.booking.two_level', true) && self::l2Users() && Schema::hasColumn('btc_cases', 'booking_l2_by');
     }
 
     public static function may(BtcCase $c, $user, ?string $perm, string $action): bool
@@ -227,6 +243,9 @@ class BtcWorkflow
         }
         if ($perm === 'manager') {
             return $empId > 0 && $empId === (int) $c->manager_id;
+        }
+        if ($perm === 'booking_l2') {   // point 106: a Level 2 booking admin chosen on BTC Settings
+            return in_array((int) $user->id, self::l2Users(), true);
         }
         foreach (explode('|', $perm) as $p) {
             if ($p === 'owner' ? ($empId > 0 && ($empId === (int) $c->employee_id || (int) $user->id === (int) $c->created_by)) : $can($p)) {
@@ -315,6 +334,12 @@ class BtcWorkflow
                     $this->applyCorrection($c, $d);
                     $c->manager_action_at = null;
                     $c->manager_remark = null;
+                }
+                // point 110 (15 Dec 2026): Admin Booking Required needs the booking date after N working days' notice
+                if ($c->route === 'admin_booking' && $c->service_from
+                    && \Carbon\Carbon::parse($c->service_from)->lt(BtcCalendar::earliestBookingDate())) {
+                    throw new RuntimeException('Admin booking: the booking date must be on or after '.BtcCalendar::earliestBookingDate()->format('d-m-Y')
+                        .' (at least '.BtcCalendar::leadDays().' working days\' notice). Change the date and submit again.');
                 }
                 $to = self::next($c->route, 'submit');
                 // BTC-REQ-03: an employee's own admin-booking request is approved by the reporting manager first;
@@ -503,8 +528,44 @@ class BtcWorkflow
                         $to = 'advance_requested';   // Finance Advance pays the vendor; the case returns to "booked" when paid
                     }
                 }
+                // point 104 (15 Dec 2026): vendor contact person, mobile and e-mail (filled from the hotel master, editable)
+                if (Schema::hasColumn('btc_cases', 'vendor_contact_name')) {
+                    foreach (['vendor_contact_name' => 100, 'vendor_contact_mobile' => 20, 'vendor_contact_email' => 150] as $k => $len) {
+                        if (array_key_exists($k, $d)) {
+                            $c->$k = trim((string) $d[$k]) !== '' ? mb_substr(trim((string) $d[$k]), 0, $len) : null;
+                        }
+                    }
+                    if ($c->vendor_contact_mobile && ! preg_match('/^[0-9+\-\s]{8,20}$/', $c->vendor_contact_mobile)) {
+                        throw new RuntimeException('Vendor mobile number: digits only (8 to 15 digits).');
+                    }
+                    if ($c->vendor_contact_email && ! filter_var($c->vendor_contact_email, FILTER_VALIDATE_EMAIL)) {
+                        throw new RuntimeException('Vendor e-mail ID is not valid.');
+                    }
+                }
+                // point 106 (15 Dec 2026): with two-level booking the booking (or the change) goes to a Level 2 admin first
+                if (self::twoLevel()) {
+                    $c->booking_l2_by = null;
+                    $c->booking_l2_at = null;
+                    $to = 'booking_review';
+                }
                 $remark = trim(($action === 'confirm_booking' ? 'Booked' : 'Booking changed').": {$c->vendor_name}".($c->booking_ref ? ", ref {$c->booking_ref}" : '').($c->vehicle_no ?? null ? ", {$c->booked_vehicle_type} {$c->vehicle_no}, driver {$c->driver_name} {$c->driver_phone}".($c->vehicle_available === 'N' ? " (instead of {$c->vehicle_type}: {$c->alt_vehicle_reason})" : '') : '').($c->return_pnr ?? null ? ", return PNR {$c->return_pnr}" : '').', Rs '.number_format($amt, 2)
                     .($adv > 0 ? ', advance Rs '.number_format($adv, 2) : '').($remark ? " - {$remark}" : ''));
+                break;
+            case 'booking_l2_approve':
+                if ((int) $c->booking_by === (int) $user->id) {
+                    throw new RuntimeException('The booking was made by you: another Level 2 admin must review it.');
+                }
+                $c->booking_l2_by = $user->id;
+                $c->booking_l2_at = $now;
+                $to = ((float) $c->advance_amount > 0 && ! ((float) $c->advance_paid_amount > 0)) ? 'advance_requested' : 'booked';
+                $remark = trim('Booking approved by Level 2 admin'.($remark ? ' - '.$remark : ''));
+                break;
+            case 'booking_l2_return':
+                if ($remark === '') {
+                    throw new RuntimeException('Give the reason for returning the booking to Level 1.');
+                }
+                $c->booking_status = 'returned';
+                $remark = 'Returned to Level 1 by Level 2 admin - '.$remark;
                 break;
             case 'cancel_booking':
                 if ($remark === '') {

@@ -19,6 +19,7 @@ class BtcNotifier
     public const STAGES = [
         'pending_manager' => ['Reporting manager approval', 2],
         'booking_requested' => ['BTC admin booking', 2],
+        'booking_review' => ['BTC booking: Level 2 admin review', 1],   // point 106
         'advance_requested' => ['Finance Advance Approval and payment', 2],
         'pending_receipt' => ['Finance: confirm receipt of the scanned bill', 1],   // BTC-96-01
         'scanned' => ['Punch Screen: bill type and punching', 1],   // BTC-SCAN-01 / BTC-96-01
@@ -82,6 +83,7 @@ class BtcNotifier
         return match ($c->status) {
             'pending_manager' => $emp((int) $c->manager_id),
             'booking_requested' => $perm('btc.booking'),
+            'booking_review' => \App\Models\User::whereIn('id', \App\Services\Btc\BtcWorkflow::l2Users())->whereNotNull('email')->get(['email', 'name'])->map(fn ($u) => [$u->email, $u->name])->all(),
             'advance_requested' => in_array($c->adv_stage ?? null, ['instructed'], true) || ! Schema::hasColumn('btc_cases', 'adv_stage') ? $perm('btc.advance') : $perm('btc.fin_approver'),
             'pending_receipt', 'scanned' => $perm('btc.bill_upload'),   // BTC-96-01: Finance confirms receipt and punches
             'booked' => $c->route === 'admin_booking' ? $perm('btc.booking') : $owner(),

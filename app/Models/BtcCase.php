@@ -345,6 +345,7 @@ class BtcCase extends Model
             'draft' => 'Requester (draft)',
             'pending_manager' => 'Reporting manager',
             'booking_requested' => 'BTC Admin (booking)',
+            'booking_review' => 'BTC Admin Level 2 (booking review)',   // point 106
             'class_approval' => 'Reporting manager (higher class)',   // BTC-BUS-01
             // BTC-SCAN-01: Finance Advance Approval (pending -> approved -> instructed), then Finance Advance pays
             'advance_requested' => match ($this->adv_stage ?? null) {
@@ -451,6 +452,7 @@ class BtcCase extends Model
             $this->route !== 'admin_booking' => $this->vendor_name ? 'Own arrangement' : '-',
             $this->booking_status === 'cancelled' => 'Cancelled',
             (bool) $this->booking_ref || in_array($this->booking_status, ['confirmed', 'modified'], true) => trim('Booked '.$this->booking_ref).($this->activity_completed_on ? ' · done' : ''),   // BTC-HOTEL-37: a hotel may have no reference
+            $this->status === 'booking_review' => 'Booked - Level 2 review',   // point 106
             in_array($this->status, ['draft', 'pending_manager', 'booking_requested'], true) => 'Waiting',
             default => '-',
         };
