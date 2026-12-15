@@ -72,7 +72,20 @@ class ClaimScoreService
         ];
     }
 
+    // 15 Dec 2026 (screen speed): settings, the submission day and the year start are read once per request - they were
+    // read again for every employee scored (two queries each, about 6,700 queries for one app Claim Score call)
+    private ?array $settingsMemo = null;
+
+    private ?int $dueDayMemo = null;
+
+    private ?int $fyStartMemo = null;
+
     public function settings(): array
+    {
+        return $this->settingsMemo ??= $this->loadSettings();
+    }
+
+    private function loadSettings(): array
     {
         $s = self::defaults();
         if (Schema::connection('expense')->hasTable('claim_score_settings')) {
@@ -121,11 +134,14 @@ class ClaimScoreService
 
     public function dueDate(int $m): string
     {
-        $day = 15;
-        try {
-            $day = (int) (DB::connection('expense')->table('submission_settings')->where('company_id', $this->companyId)->where('is_active', 1)->value('last_submission_day') ?: 15);
-        } catch (\Throwable $e) {
+        if ($this->dueDayMemo === null) {
+            $this->dueDayMemo = 15;
+            try {
+                $this->dueDayMemo = (int) (DB::connection('expense')->table('submission_settings')->where('company_id', $this->companyId)->where('is_active', 1)->value('last_submission_day') ?: 15);
+            } catch (\Throwable $e) {
+            }
         }
+        $day = $this->dueDayMemo;
         $start = $this->fyStartYear();
         $y = $m >= 4 ? $start : $start + 1;
 
@@ -133,6 +149,11 @@ class ClaimScoreService
     }
 
     private function fyStartYear(): int
+    {
+        return $this->fyStartMemo ??= $this->loadFyStartYear();
+    }
+
+    private function loadFyStartYear(): int
     {
         try {
             $from = DB::connection('expense')->table('financialyear')->where('YearId', $this->yearId)->value('FromDate');
