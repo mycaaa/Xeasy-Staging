@@ -53,7 +53,9 @@ class ClaimScoreController extends Controller
 
         return ['month' => $month, 'monthName' => ClaimScoreService::MONTH_NAMES[$month], 'open' => $s->isOpen($month),
             'months' => $this->monthOptions($s), 'levels' => $levels, 'minClaims' => $S['min_claims'],
-            'pillars' => array_map(fn ($k, $p) => ['k' => $k, 'name' => $p[0], 'w' => $S['weights'][$k] ?? 0, 'c' => $p[2]], array_keys(ClaimScoreService::PILLARS), ClaimScoreService::PILLARS)];
+            'pillars' => array_map(fn ($k, $p) => ['k' => $k, 'name' => $p[0], 'w' => $S['weights'][$k] ?? 0, 'c' => $p[2]], array_keys(ClaimScoreService::PILLARS), ClaimScoreService::PILLARS),
+            // CLAIM-SCORE-07 (15 Dec 2026): the scoring rules, for the app's "How the score works" (the website reads the constants)
+            'rules' => array_values(array_map(fn ($q) => ['k' => $q[0], 'n' => $q[1], 'r' => $q[2]], array_filter(ClaimScoreService::PARAMS, fn ($q) => $q[4])))];
     }
 
     private function pil(array $r): array
