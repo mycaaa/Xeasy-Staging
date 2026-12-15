@@ -134,6 +134,11 @@ class FnfController extends Controller
                 $q->leftJoin('hrm_employee_separation_nochr as hn', 'hn.EmpSepId', '=', 's.EmpSepId');
                 $cols[] = 'hn.NocSubmitDate as hr_noc_date';
             }
+            // Finance clearance done tab (15 Dec 2026): Accounts clearance date in ESS, where ESS keeps one
+            if ($this->hasTable('hrm_employee_separation_nocacc') && isset($this->columns('hrm_employee_separation_nocacc')['NocSubmitDate'])) {
+                $q->leftJoin('hrm_employee_separation_nocacc as ha', 'ha.EmpSepId', '=', 's.EmpSepId');
+                $cols[] = 'ha.NocSubmitDate as acc_noc_date';
+            }
             if ($set === 'hr_done') {
                 $q->where('s.HR_NOC', 'Y');
             } elseif ($set === 'pre') {
@@ -159,6 +164,7 @@ class FnfController extends Controller
                 ?: self::day($e->Emp_RelievingDate ?? null) ?: self::day($e->DateOfSepration);
             $e->resigned = self::day($e->Emp_ResignationDate ?? null) ?: self::day($e->DateOfResignation);
             $e->hr_clear_date = self::day($e->hr_noc_date ?? null);
+            $e->acc_clear_date = self::day($e->acc_noc_date ?? null);
             if (! self::day($e->DateOfSepration) && $e->lwd) {
                 $e->DateOfSepration = $e->lwd;   // the F&F working reads the last working day from here
             }
@@ -339,6 +345,8 @@ class FnfController extends Controller
             $hr = (float) ($s->hr_amount ?? 0);
             $row = ['e' => $e, 's' => $s, 'w' => $w, 'hr' => $hr, 'final' => FnfCalculator::finalBalance((float) $w['ledger_balance'], (float) $w['expense_total'], $hr),
                 'fstatus' => self::financeStatus($s, $e), 'check' => self::checklist($s),
+                // Finance clearance done tab (15 Dec 2026): the date Finance cleared (Xeasy), else the Accounts clearance date in ESS
+                'fc_date' => ($s && $s->status === 'cleared') ? self::day($s->cleared_at ?? null) : ($e->acc_clear_date ?? null),
                 'days' => $e->lwd ? (int) \Carbon\Carbon::parse($e->lwd)->diffInDays(now()->startOfDay(), false) : null,
                 'exec' => ($s && ! empty($s->assigned_to)) ? ($execs[$s->assigned_to] ?? $this->userName((int) $s->assigned_to)) : null];
             // Pre-Finance: what is still open on the expense side (stage of every month after the last finished one)
@@ -412,6 +420,9 @@ class FnfController extends Controller
             $summary['filtered'] = count($rows) !== $counts['pre'];
         }
 
+        if ($tab === 'cleared') {   // latest Finance clearance on top (15 Dec 2026); no date (old ESS clearances) last, by LWD
+            usort($rows, fn ($a, $b) => [(string) ($b['fc_date'] ?? ''), (string) ($b['e']->lwd ?? '')] <=> [(string) ($a['fc_date'] ?? ''), (string) ($a['e']->lwd ?? '')]);
+        }
         if ($request->input('export') === 'csv') {
             return $this->csv($rows, $tab);
         }
@@ -570,6 +581,8 @@ class FnfController extends Controller
                 'Finance status', 'Assigned executive', 'Checklist done (of '.count(self::CHECKLIST).')', 'Follow-ups', 'Last follow-up', 'Next follow-up', 'Last remark'];
             if ($tab === 'pre') {
                 array_splice($head, 17, 0, ['Months not submitted', 'Months awaiting approval / verification', 'Pending claim amount']);
+            } elseif ($tab === 'cleared') {
+                array_splice($head, 9, 0, ['Finance clearance date']);
             }
             fputcsv($o, $head);
             foreach ($rows as $r) {
@@ -581,6 +594,8 @@ class FnfController extends Controller
                     $st[$r['fstatus']] ?? $r['fstatus'], $r['exec'], count($r['check']), (int) ($s->followup_count ?? 0), $dmy(self::day($s->last_followup_at ?? null)), $dmy($s->next_followup_date ?? null), $s->last_followup_note ?? ''];
                 if ($tab === 'pre') {
                     array_splice($line, 17, 0, [$r['sub_pending'], $r['appr_pending'], $r['pending_amount']]);
+                } elseif ($tab === 'cleared') {
+                    array_splice($line, 9, 0, [$dmy($r['fc_date'] ?? null)]);
                 }
                 fputcsv($o, $line);
             }

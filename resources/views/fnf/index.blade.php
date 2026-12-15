@@ -204,7 +204,7 @@
                 @endforelse
                 </tbody>
             @else
-                <thead><tr><th class="sticky-col">Employee</th><th>Last working day</th><th>HR clearance</th><th class="fnf-num">Ledger balance (held)</th><th class="fnf-num">Payment hold</th><th class="fnf-num">Eligible expense</th><th class="fnf-num">Expense balance</th><th class="fnf-num">HR recovery / payment</th><th class="fnf-num">Final balance</th><th>Finance status</th>@if ($preReady)<th>Executive</th>@endif<th></th></tr></thead>
+                <thead><tr><th class="sticky-col">Employee</th><th>Last working day</th><th>HR clearance</th>@if ($tab === 'cleared')<th>Finance clearance date</th>@endif<th class="fnf-num">Ledger balance (held)</th><th class="fnf-num">Payment hold</th><th class="fnf-num">Eligible expense</th><th class="fnf-num">Expense balance</th><th class="fnf-num">HR recovery / payment</th><th class="fnf-num">Final balance</th><th>Finance status</th>@if ($preReady)<th>Executive</th>@endif<th></th></tr></thead>
                 <tbody>
                 @forelse ($rows as $r)
                     @php($w = $r['w'])
@@ -212,6 +212,9 @@
                         <td class="sticky-col"><span class="fw-semibold">{{ $r['e']->EmpCode }}</span> {{ $r['e']->name }}<div class="small text-muted">{{ $r['e']->department_name }}{{ $r['e']->location ? ' · '.$r['e']->location : '' }}@if ($r['e']->resigned) · resigned {{ $dmy($r['e']->resigned) }}@endif</div></td>
                         <td class="text-nowrap">{{ $dmy($r['e']->lwd) }}</td>
                         <td class="text-nowrap small">{{ $r['e']->hr_clear_date ? $dmy($r['e']->hr_clear_date) : 'Done' }}</td>
+                        @if ($tab === 'cleared')
+                            <td class="text-nowrap small">{{ ! empty($r['fc_date']) ? $dmy($r['fc_date']) : (! empty($w['ess']) ? 'In ESS (date not kept)' : '-') }}</td>
+                        @endif
                         @if (! empty($w['ess']))
                             <td colspan="6" class="small text-muted">Cleared by Accounts in ESS (no F&amp;F working in Xeasy)</td>
                             <td><span class="fnf-st fnf-st-green">Finance clearance done</span></td>
@@ -229,7 +232,7 @@
                         @endif
                     </tr>
                 @empty
-                    <tr><td colspan="12" class="text-center text-muted py-4">{{ $anyFilter ? 'No employee matches these filters.' : ($tab === 'pending' ? 'No employee is waiting for Finance clearance.' : 'No Finance clearance done yet.') }}</td></tr>
+                    <tr><td colspan="13" class="text-center text-muted py-4">{{ $anyFilter ? 'No employee matches these filters.' : ($tab === 'pending' ? 'No employee is waiting for Finance clearance.' : 'No Finance clearance done yet.') }}</td></tr>
                 @endforelse
                 </tbody>
             @endif
