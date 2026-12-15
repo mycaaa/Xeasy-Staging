@@ -111,6 +111,11 @@ class BackdateApproval
     /** Is $approverId the BU head / HOD who gives the final approval for $claimantId? */
     public static function isFinalApproverFor(string $conn, int $approverId, int $claimantId): bool
     {
+        // Point 99 (15 Dec 2026): Supply Chain employees -> the Supply Chain approver set on Odometer Policy (Raj Kumar Kundu)
+        $scmApprover = LateOdometer::scmApprover();
+        if ($scmApprover > 0 && LateOdometer::isScm($claimantId)) {
+            return $approverId === $scmApprover;
+        }
         $g = self::general($claimantId);
         $s = $g ? self::setting($conn, (int) $g->DepartmentId) : null;
         if (! $g || ! $s) {

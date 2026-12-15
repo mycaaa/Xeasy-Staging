@@ -102,6 +102,30 @@ class LateOdometer
         return self::$scmIds = $ids ?: [2];
     }
 
+    /**
+     * Point 99 (15 Dec 2026, your answer: Raj Kumar Kundu): the final approver of late / back-dated odometer uploads of
+     * Supply Chain employees (HR function, not a department). 0 = not set (then the department rule applies as before).
+     */
+    public static function scmApprover(): int
+    {
+        return (int) (self::settings()->scm_approver_emp ?? 0);
+    }
+
+    /** Is the employee in a Supply Chain HR function? */
+    public static function isScm(int $employeeId): bool
+    {
+        if ($employeeId <= 0) {
+            return false;
+        }
+        try {
+            $f = (int) DB::connection('hrims')->table(self::hrims().'.hrm_employee_general')->where('EmployeeID', $employeeId)->value('EmpFunction');
+        } catch (\Throwable $e) {
+            return false;
+        }
+
+        return $f > 0 && in_array($f, self::scmFunctionIds(), true);
+    }
+
     private static array $deptDays = [];
 
     /**

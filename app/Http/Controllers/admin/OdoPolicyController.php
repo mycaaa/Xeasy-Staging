@@ -75,6 +75,8 @@ class OdoPolicyController extends Controller
             'departments' => $departments, 'settings' => $settings, 'late' => $late, 'history' => $history,
             'approvers' => self::APPROVERS, 'canEdit' => $this->canEdit(),
             'scmFunctions' => (string) ($late->scm_functions ?? 'Supply Chain'),
+            'scmApprover' => $this->employeeLabel((int) ($late->scm_approver_emp ?? 0)),
+            'hasScmApprover' => Schema::connection(LateOdometer::home())->hasColumn('odo_late_settings', 'scm_approver_emp'),
         ]);
     }
 
@@ -139,13 +141,26 @@ class OdoPolicyController extends Controller
             .($new['effective_date'] ? \Carbon\Carbon::parse($new['effective_date'])->format('d-m-Y') : 'now').'; entries already flagged or punched are not changed.']);
     }
 
+    /** 'Name (code)' of an employee, or null. */
+    private function employeeLabel(int $employeeId): ?array
+    {
+        if ($employeeId <= 0) {
+            return null;
+        }
+        $e = DB::connection('hrims')->table('hrm_employee')->where('EmployeeID', $employeeId)->first(['EmpCode', 'Fname', 'Sname', 'Lname', 'EmpStatus']);
+
+        return $e ? ['id' => $employeeId, 'code' => (string) $e->EmpCode, 'name' => trim(preg_replace('/\s+/', ' ', "{$e->Fname} {$e->Sname} {$e->Lname}")),
+            'active' => $e->EmpStatus === 'A'] : ['id' => $employeeId, 'code' => '', 'name' => 'Employee '.$employeeId, 'active' => false];
+    }
+
     /** The defaults: Supply Chain (HR function) and every other department without its own setting. */
     public function saveDefaults(Request $request)
     {
         abort_unless($this->canEdit(), 403, 'Only Finance Super Admin can change the odometer policy.');
         $conn = $this->conn();
         abort_unless($this->ready($conn), 503);
-        $v = $request->validate(['scm_allowed_days' => 'required|integer|min:0|max:30', 'other_allowed_days' => 'required|integer|min:0|max:30']);
+        $v = $request->validate(['scm_allowed_days' => 'required|integer|min:0|max:30', 'other_allowed_days' => 'required|integer|min:0|max:30',
+            'scm_approver_code' => 'nullable|string|max:20']);
         $home = DB::connection(LateOdometer::home());
         $s = $home->table('odo_late_settings')->orderBy('id')->first();
         abort_unless($s, 503, 'Late odometer settings missing - run the database update.');
@@ -155,20 +170,39 @@ class OdoPolicyController extends Controller
                 $changes[$f] = [(int) $s->{$f}, (int) $v[$f]];
             }
         }
+        // Point 99 (15 Dec 2026): Supply Chain late-upload final approver, by employee code (blank = none)
+        $approverUpdate = [];
+        if ($request->has('scm_approver_code') && Schema::connection(LateOdometer::home())->hasColumn('odo_late_settings', 'scm_approver_emp')) {
+            $code = trim((string) ($v['scm_approver_code'] ?? ''));
+            $newId = 0;
+            if ($code !== '') {
+                $newId = (int) DB::connection('hrims')->table('hrm_employee')->where('EmpCode', $code)->where('EmpStatus', 'A')->value('EmployeeID');
+                if ($newId <= 0) {
+                    return response()->json(['success' => false, 'message' => "No active employee with code {$code}."], 422);
+                }
+            }
+            if ($newId !== (int) ($s->scm_approver_emp ?? 0)) {
+                $was = $this->employeeLabel((int) ($s->scm_approver_emp ?? 0));
+                $now = $this->employeeLabel($newId);
+                $changes['scm_approver'] = [$was ? "{$was['name']} ({$was['code']})" : 'none', $now ? "{$now['name']} ({$now['code']})" : 'none'];
+                $approverUpdate = ['scm_approver_emp' => $newId ?: null];
+            }
+        }
         if (! $changes) {
             return response()->json(['success' => true, 'message' => 'Nothing changed.']);
         }
         $user = auth()->user();
         $home->table('odo_late_settings')->where('id', $s->id)->update(['scm_allowed_days' => (int) $v['scm_allowed_days'],
-            'other_allowed_days' => (int) $v['other_allowed_days'], 'updated_by' => $user->id, 'updated_at' => now()]);
+            'other_allowed_days' => (int) $v['other_allowed_days'], 'updated_by' => $user->id, 'updated_at' => now()] + $approverUpdate);
         foreach ($changes as $f => [$was, $val]) {
             DB::connection($conn)->table('odo_policy_history')->insert(['department_id' => 0,
-                'department_name' => $f === 'scm_allowed_days' ? 'Default: Supply Chain' : 'Default: other departments', 'field' => 'auto_punch_days',
-                'old_value' => (string) $was, 'new_value' => (string) $val, 'effective_date' => now()->toDateString(),
+                'department_name' => $f === 'other_allowed_days' ? 'Default: other departments' : 'Default: Supply Chain',
+                'field' => $f === 'scm_approver' ? 'final_approver' : 'auto_punch_days',
+                'old_value' => mb_substr((string) $was, 0, 120), 'new_value' => mb_substr((string) $val, 0, 120), 'effective_date' => now()->toDateString(),
                 'changed_by' => $user->id, 'changed_by_name' => mb_substr((string) $user->name, 0, 150), 'created_at' => now()]);
         }
         LateOdometer::flush();
 
-        return response()->json(['success' => true, 'message' => 'Default upload days saved.']);
+        return response()->json(['success' => true, 'message' => 'Defaults saved.']);
     }
 }

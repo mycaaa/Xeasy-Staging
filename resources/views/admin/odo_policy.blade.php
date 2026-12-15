@@ -43,6 +43,12 @@
             <div><label class="form-label small mb-1" for="opOther">Other departments</label>
                 <div class="input-group input-group-sm" style="width:150px"><input type="number" min="0" max="30" class="form-control" id="opOther" name="other_allowed_days" value="{{ (int) ($late->other_allowed_days ?? 1) }}" @disabled(! $canEdit)><span class="input-group-text">days</span></div></div>
             <div class="small text-muted pb-1">0 = same day, 1 = next day.</div>
+            @if ($hasScmApprover)
+            <div><label class="form-label small mb-1" for="opScmAppr">Supply Chain late-upload approver <span class="text-muted">(employee code)</span></label>
+                <div class="d-flex align-items-center gap-2"><input class="form-control form-control-sm" style="width:110px" id="opScmAppr" name="scm_approver_code" value="{{ $scmApprover['code'] ?? '' }}" placeholder="e.g. 140" @disabled(! $canEdit)>
+                <span class="small {{ $scmApprover && ! $scmApprover['active'] ? 'text-danger' : 'text-muted' }}">{{ $scmApprover ? $scmApprover['name'].($scmApprover['active'] ? '' : ' (not active)') : 'not set - the department rule applies' }}</span></div>
+                <div class="small text-muted">Gives the final approval of late / back-dated odometer uploads of Supply Chain employees (after the reporting manager).</div></div>
+            @endif
             @if ($canEdit)<button type="submit" class="btn btn-sm btn-primary">Save defaults</button>@endif
         </form>
     </div>

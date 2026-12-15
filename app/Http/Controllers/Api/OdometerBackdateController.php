@@ -54,6 +54,17 @@ class OdometerBackdateController extends Controller
                 $finalSet = DB::connection('hrims')->table('hrm_employee_general')->where('DepartmentId', $me->DepartmentId)->pluck('EmployeeID')->all();
             }
         }
+        // Point 99 (15 Dec 2026): Supply Chain employees (HR function) get their final approval from the Supply Chain
+        // approver set on Odometer Policy (Raj Kumar Kundu), not from their BU head / HOD
+        $scm = \App\Services\Odometer\LateOdometer::scmApprover();
+        $scmSet = [];
+        if ($scm > 0) {
+            $scmSet = array_flip(array_map('intval', DB::connection('hrims')->table('hrm_employee_general')
+                ->whereIn('EmpFunction', \App\Services\Odometer\LateOdometer::scmFunctionIds())->pluck('EmployeeID')->all()));
+            if ($scm === $employeeId) {
+                $finalSet = array_merge($finalSet, array_keys($scmSet));
+            }
+        }
         $ids = array_values(array_unique(array_map('intval', array_merge($team, $finalSet))));
         if (! $ids || ! \Illuminate\Support\Facades\Schema::connection($conn)->hasTable('odo_backdate_settings')) {
             return [collect(), $conn, $hasRm];
@@ -85,10 +96,12 @@ class OdometerBackdateController extends Controller
 
         $teamSet = array_flip(array_map('intval', $team));
         $finalSetF = array_flip(array_map('intval', $finalSet));
-        $rows = $rows->map(function ($r) use ($teamSet, $finalSetF, $hasRm, $employeeId, $conn) {
+        $rows = $rows->map(function ($r) use ($teamSet, $finalSetF, $hasRm, $employeeId, $conn, $scm, $scmSet) {
             $r->step = $r->Backdate_Odometer_Status === 'P' ? BA::stepOf($r, $hasRm) : null;
             $isRm = isset($teamSet[(int) $r->CrBy]) && BA::rmOf((int) $r->CrBy) === (int) $employeeId;
-            $isFinal = isset($finalSetF[(int) $r->CrBy]) || ($r->step === 'final' && BA::isFinalApproverFor($conn, $employeeId, (int) $r->CrBy));
+            $isFinal = isset($scmSet[(int) $r->CrBy])
+                ? $scm === (int) $employeeId
+                : (isset($finalSetF[(int) $r->CrBy]) || ($r->step === 'final' && BA::isFinalApproverFor($conn, $employeeId, (int) $r->CrBy)));
             $r->can_act = $r->Backdate_Odometer_Status === 'P' && (($r->step === 'rm' && $isRm) || ($r->step === 'final' && $isFinal));
             // show a row to the RM (own team) and to the final approver (BU / department)
             $r->visible = $isRm || $isFinal;
