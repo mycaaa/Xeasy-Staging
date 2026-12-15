@@ -277,7 +277,21 @@ class BtcPagesController extends Controller
         } catch (\Throwable $e) {
         }
 
-        return view('admin.btc.pages.settings', ['fields' => $fields, 'values' => $values, 'logs' => $logs, 'bookingAdmins' => $bookingAdmins,
+        // point 96 section 25: each bill type's narration on its latest punched bill, as the export would write it
+        $previews = [];
+        foreach (array_keys((array) config('btc.categories', [])) as $cat) {
+            try {
+                $c = BtcCase::where('company_id', (int) session('company_id', 1))->where('category', $cat)->whereNotNull('bill_no')->orderByDesc('id')->first();
+                if ($c) {
+                    [$n] = \App\Services\Btc\BtcFocusExport::narration($c, \App\Services\Btc\BtcFocusExport::persons($c)['employees'], \App\Services\Btc\BtcFocusExport::vendorState($c));
+                    $previews["narration_templates.{$cat}"] = $c->case_no.': '.$n;
+                }
+            } catch (\Throwable $e) {
+            }
+        }
+
+        return view('admin.btc.pages.settings', ['previews' => $previews, 'narrationFields' => \App\Services\Btc\BtcFocusExport::NARRATION_FIELDS,
+            'fields' => $fields, 'values' => $values, 'logs' => $logs, 'bookingAdmins' => $bookingAdmins,
             'natures' => collect(config('btc.tds_natures'))->map(fn ($n) => $n['label'])]);
     }
 
@@ -318,7 +332,11 @@ class BtcPagesController extends Controller
         if (! \Illuminate\Support\Facades\Schema::hasTable('btc_settings')) {
             return back()->with('error', 'Run the database change first (BTC controls).');
         }
-        $changed = \App\Support\BtcSettings::save($request->all(), auth()->user());
+        try {
+            $changed = \App\Support\BtcSettings::save($request->all(), auth()->user());
+        } catch (\RuntimeException $e) {
+            return back()->with('error', $e->getMessage().' Settings before it in the list were saved.');
+        }
 
         return back()->with('success', $changed ? 'Saved: '.implode(', ', $changed) : 'Nothing changed.');
     }

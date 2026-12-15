@@ -21,6 +21,7 @@
             ['btc.dashboard', 'Dashboard', 'ri-dashboard-3-line', null, null],   // BTC-DASH-ROLE-01: everyone, figures by role
             ['btc.exceptions', 'Exception Queue', 'ri-error-warning-line', 'btc.exceptions|btc.audit|btc.finance|btc.checker|btc.bill_upload|btc.verifier|btc.fin_approver', null],   // BTC-EXC-01
             ['btc.dashboard#btdAnalysis', 'Reports & Analytics', 'ri-bar-chart-box-line', null, null],
+            ['btc.focus.history', 'Focus Export History', 'ri-history-line', 'btc.finance|btc.treasury|btc.fin_approver|btc.verifier|btc.audit', null],   // point 96 section 24
         ],
         'Configuration' => [
             ['btc.access', 'Roles & Access', 'ri-shield-user-line', 'btc.access', null],

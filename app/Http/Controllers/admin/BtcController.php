@@ -825,7 +825,8 @@ class BtcController extends Controller
                     $c->dim_activity, $c->dim_crop, $l['dr'] ?: '', $l['cr'] ?: '', $l['tds'], $c->tds_jv_no, $narr];
             }
         }
-        BtcCase::whereIn('id', $cases->pluck('id'))->whereNull('focus_exported_at')->update(['focus_exported_at' => now()]);
+        // point 96 section 24 (15 Dec 2026): this is a journal listing, not a Focus import file - it no longer marks bills
+        // as exported (that mark is the Focus Export / day file's, and made bills look exported without a DocNo)
         $export = new class($rows) implements \Maatwebsite\Excel\Concerns\FromArray, \Maatwebsite\Excel\Concerns\WithHeadings
         {
             public function __construct(private array $rows) {}

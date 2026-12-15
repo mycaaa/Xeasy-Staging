@@ -1244,6 +1244,8 @@ Route::prefix('btc')->name('btc.')->group(function () {
     Route::post('/treasury/pay', [\App\Http\Controllers\admin\BtcV2Controller::class, 'treasuryPay'])->name('treasury.pay');
     Route::get('/treasury/export', [\App\Http\Controllers\admin\BtcV2Controller::class, 'treasuryExport'])->name('treasury.export');
     // BTC-FOCUS-01 / BTC-MATRIX-01 (20 Nov 2026, tracker items 7, 8, 9)
+    Route::get('/focus/history', [\App\Http\Controllers\admin\BtcV2Controller::class, 'focusBatches'])->name('focus.history');   // point 96 section 24
+    Route::post('/focus/status', [\App\Http\Controllers\admin\BtcV2Controller::class, 'focusStatus'])->middleware('throttle:30,1')->name('focus.status');
     Route::get('/treasury/focus/{kind}', [\App\Http\Controllers\admin\BtcV2Controller::class, 'focusFile'])->whereIn('kind', ['jv', 'ejv', 'bank'])->middleware('throttle:20,1')->name('treasury.focus');
     Route::post('/treasury/matrix', [\App\Http\Controllers\admin\BtcV2Controller::class, 'matrixSend'])->middleware('throttle:6,1')->name('treasury.matrix');
     Route::post('/invoice-reader/read', [\App\Http\Controllers\admin\BtcReaderController::class, 'read'])->middleware('throttle:30,1')->name('reader.read');

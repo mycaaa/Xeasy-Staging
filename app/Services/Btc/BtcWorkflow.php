@@ -855,7 +855,9 @@ class BtcWorkflow
             case 'focus_entry':
                 // the Focus entry (ledger, TDS, advance set-off, dimensions, narration, JV no.) on the verifier's screen
                 $this->financeVerify($c, $d + ['duplicate_checked' => 1, 'duplicate_override' => 1, 'claim_overlap_override' => 1], $user);
-                $remark = trim('Focus entry prepared'.($c->jv_no ? ' (JV '.$c->jv_no.')' : '').', net payable Rs '.number_format((float) $c->net_payable, 2).($remark ? ' - '.$remark : ''));
+                $remark = trim('Focus entry prepared'.($c->jv_no ? ' (JV '.$c->jv_no.')' : '').', net payable Rs '.number_format((float) $c->net_payable, 2)
+                    .((float) $c->tds_amount > 0 || (float) $c->tds_on_advance > 0 ? ', TDS '.($c->tds_section ?: '').' @ '.(float) $c->tds_rate.'% Rs '.number_format((float) $c->tds_amount, 2).((float) $c->tds_on_advance > 0 ? ' after Rs '.number_format((float) $c->tds_on_advance, 2).' on the advance' : '') : '')
+                    .(! empty($c->tds_override_reason) ? ' (rate override: '.$c->tds_override_reason.')' : '').($remark ? ' - '.$remark : ''));
                 break;
             case 'pay_instruct':
                 if (! Schema::hasColumn('btc_cases', 'pay_instructed_at')) {
@@ -1068,6 +1070,9 @@ class BtcWorkflow
     /** BTC-SCAN-01: the punch form of the bill type (fields as printed on the bill), kept on the case. */
     private function takePunch(BtcCase $c, array $d): array
     {
+        if (($c->focus_status ?? null) === 'posted' && isset($d['punch'])) {   // point 96 section 24
+            throw new RuntimeException('This bill is already posted in Focus ('.$c->focus_jv_doc.'); its punch cannot change. Reverse it in Focus first.');
+        }
         if (! isset($d['punch']) || ! is_array($d['punch']) || ! Schema::hasColumn('btc_cases', 'punch_json')) {
             return [];
         }
@@ -1355,6 +1360,18 @@ class BtcWorkflow
             if (\Illuminate\Support\Facades\Schema::hasColumn($c->getTable(), 'tds_nature')) {
                 $c->tds_nature = $nature;
             }
+            // point 96 section 27 (15 Dec 2026): a rate other than the nature's needs the reason, kept on the bill and in its history
+            if (\Illuminate\Support\Facades\Schema::hasColumn($c->getTable(), 'tds_override_reason')) {
+                $why = mb_substr(trim((string) ($d['tds_override_reason'] ?? '')), 0, 500);
+                if ($section !== 'none' && abs($rate - (float) $natRate) > 0.001) {
+                    if ($why === '' && empty($d['__preview'])) {
+                        throw new RuntimeException('The TDS rate '.$rate.'% is not the '.$section.' rate of the nature of payment ('.$natRate.'%). Give the reason, or use '.$natRate.'%.');
+                    }
+                    $c->tds_override_reason = $why ?: null;
+                } else {
+                    $c->tds_override_reason = null;
+                }
+            }
         }
         $tds = max(0, round($taxable * $rate / 100, 0) - (float) $c->tds_on_advance);
         // BTC-REQ-06: set off what was actually paid (with its TDS) less any refund, not the amount requested
@@ -1388,6 +1405,10 @@ class BtcWorkflow
         }
         // BTC-FOCUS-02 (24 Nov 2026, testing point 8): the Focus entry form has only the inputs of the tracker - employees,
         // Type of expense, Type of activity, Activity head; the ledger / sub ledger come from the Focus ledgers
+        // point 96 section 24: a bill posted in Focus is not changed silently - its employees and ledger stay as posted
+        $posted = ($c->focus_status ?? null) === 'posted';
+        $wasPax = $posted ? array_keys(BtcFocusExport::pax($c)) : [];
+        $wasLedger = $posted ? [(string) $c->expense_ledger, (string) $c->cost_centre] : [];
         self::applyPax($c, $d);
         $first = array_key_first(BtcFocusExport::pax($c));
         $ent = $first ? ((new BtcFocusExport)->employee((string) $first)['entity'] ?? 'VNR') : 'VNR';
@@ -1396,6 +1417,9 @@ class BtcWorkflow
         if ($lc) {
             $c->expense_ledger = mb_substr((string) $lc, 0, 100);
             $c->cost_centre = mb_substr((string) ($sc ?: 'N/A'), 0, 100);
+        }
+        if ($posted && (array_keys(BtcFocusExport::pax($c)) !== $wasPax || ($wasLedger[0] !== '' && [(string) $c->expense_ledger, (string) $c->cost_centre] !== $wasLedger))) {
+            throw new RuntimeException('This bill is already posted in Focus ('.$c->focus_jv_doc.'): its employees and expense ledger cannot change here. Reverse it in Focus and mark it reversed on Focus export history first.');
         }
         $c->duplicate_checked = true;
         $c->finance_by = $user->id;

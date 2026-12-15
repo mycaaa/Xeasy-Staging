@@ -415,6 +415,8 @@ return [
         'bank_dims' => ['department' => 'FIN', 'location' => 'RAIPUR', 'state' => '22', 'function' => 'BSF', 'vertical' => 'CM', 'sub_department' => 'SUB_DEPT_FIN_124',
             'region' => 'N/A', 'business_unit' => 'N/A', 'cost_center' => 'N/A', 'zone' => '', 'crop' => 'All Crop'],
         'activity_default' => 'All Activity',
+        'crop_default' => 'All Crop',     // point 96 section 21: Crop / Category when the masters give none (BTC Settings)
+        'category_default' => 'N/A',
         // Activity Head (OSA / PSA / PDA / PLA) is entered as its Focus code (ledger file col D); suggestions only
         'activity_heads' => ['PRE SALE ACTIVITY', 'Product Launch Activity'],
         'expense_types' => ['Lodging', 'Air Fare', 'Rail Fare', 'Bus Fare', 'Hired Vehicle', 'Team Meeting Expenses', 'Conveyance', 'Fooding', 'Gift',

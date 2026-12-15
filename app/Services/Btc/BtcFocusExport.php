@@ -45,6 +45,75 @@ class BtcFocusExport
         return Schema::hasColumn('btc_cases', 'focus_jv_doc') && Schema::hasTable('btc_doc_series');
     }
 
+    /** Point 96 section 24: Focus export control (batches and each bill's accounting status) is in the database. */
+    public static function hasControl(): bool
+    {
+        return Schema::hasColumn('btc_cases', 'focus_status') && Schema::hasTable('btc_focus_batches');
+    }
+
+    public const STATUSES = ['generated' => 'Generated (DocNo given)', 'exported' => 'Exported (in a downloaded file)', 'posted' => 'Posted in Focus',
+        'failed' => 'Failed in Focus', 'reversed' => 'Reversed'];
+
+    /**
+     * Point 96 section 24 (15 Dec 2026): a downloaded Focus import file kept as a batch - its bills, rows, amount and
+     * DocNos; the bills in it become "exported" (never "posted": only Finance confirms posting). A posted or reversed
+     * bill keeps its status.
+     */
+    public static function recordBatch(string $kind, string $file, $cases, array $rows, array $cols, bool $redownload): ?int
+    {
+        if (! self::hasControl() || ! $rows) {
+            return null;
+        }
+        $cases = collect($cases)->filter()->unique('id')->values();
+        $ai = array_search('Amount', $cols, true);
+        $di = array_search('DocNo', $cols, true);
+        $u = auth()->user();
+        $id = DB::table('btc_focus_batches')->insertGetId(['company_id' => (int) ($cases->first()->company_id ?? session('company_id', 1)), 'kind' => $kind,
+            'file_name' => mb_substr($file, 0, 120), 'cases_count' => $cases->count(), 'rows_count' => count($rows),
+            'amount' => $ai === false ? 0 : round(array_sum(array_map(fn ($r) => (float) ($r[$ai] ?? 0), $rows)), 2),
+            'case_ids' => json_encode($cases->pluck('id')->all()), 'docs' => json_encode($di === false ? [] : array_values(array_unique(array_filter(array_map(fn ($r) => (string) ($r[$di] ?? ''), $rows))))),
+            'redownload' => $redownload, 'created_by' => $u->id ?? null, 'created_by_name' => $u->name ?? 'system', 'created_at' => now(), 'updated_at' => now()]);
+        foreach ($cases as $c) {
+            $upd = ['focus_batch_id' => $id];
+            if (! in_array($c->focus_status, ['posted', 'reversed'], true)) {
+                $upd += ['focus_status' => 'exported', 'focus_status_at' => now(), 'focus_status_by' => $u->name ?? 'system'];
+            }
+            BtcCase::whereKey($c->id)->update($upd);
+            \App\Models\BtcCaseLog::create(['btc_case_id' => $c->id, 'action' => 'focus_file', 'from_status' => $c->status, 'to_status' => $c->status,
+                'remark' => 'In Focus file '.$file.' (batch '.$id.($redownload ? ', downloaded again - same DocNo' : '').')', 'user_id' => $u->id ?? null, 'user_name' => $u->name ?? 'system']);
+        }
+
+        return $id;
+    }
+
+    /**
+     * Point 96 section 24: Finance records what happened in Focus - posted, failed (with the reason, to correct and
+     * download again with the same DocNo) or reversed (with the reason). Returns how many bills changed.
+     */
+    public static function setStatus(array $ids, string $status, string $note, $user): int
+    {
+        if (! self::hasControl() || ! isset(self::STATUSES[$status]) || in_array($status, ['generated', 'exported'], true)) {
+            throw new \RuntimeException('Choose posted, failed or reversed.');
+        }
+        if ($status !== 'posted' && trim($note) === '') {
+            throw new \RuntimeException('Give the reason.');
+        }
+        $from = ['posted' => ['exported', 'failed'], 'failed' => ['exported', 'generated'], 'reversed' => ['posted']][$status];
+        $n = 0;
+        foreach (BtcCase::whereIn('id', $ids)->whereNotNull('focus_jv_doc')->get() as $c) {
+            if (! in_array((string) $c->focus_status, $from, true)) {
+                continue;
+            }
+            BtcCase::whereKey($c->id)->update(['focus_status' => $status, 'focus_status_at' => now(), 'focus_status_by' => $user->name ?? 'system',
+                'focus_status_note' => mb_substr(trim($note), 0, 500) ?: null]);
+            \App\Models\BtcCaseLog::create(['btc_case_id' => $c->id, 'action' => 'focus_'.$status, 'from_status' => $c->status, 'to_status' => $c->status,
+                'remark' => 'Focus '.$c->focus_jv_doc.': '.self::STATUSES[$status].(trim($note) !== '' ? ' - '.trim($note) : ''), 'user_id' => $user->id ?? null, 'user_name' => $user->name ?? 'system']);
+            $n++;
+        }
+
+        return $n;
+    }
+
     /** Financial year label "2026-27" for a date (April to March). */
     public static function fy($date): string
     {
@@ -204,7 +273,9 @@ class BtcFocusExport
             'department' => $v($r->department_code), 'sub_department' => $v($r->sub_dept), 'business_unit' => $v($r->business_unit_code),
             'region' => $v($r->region), 'zone' => $v($r->zone_focus ?: $r->zone_code), 'function' => $v($r->function_code), 'vertical' => $v($r->vertical_code),
             'location' => $v(strtoupper((string) ($r->location ?: $r->HQ))), 'state' => $v($r->state_code), 'state_name' => (string) $r->state_name,
-            'category' => $v($r->Category ?? ''), 'crop' => 'All Crop',   // BTC-FOCUS-05: no crop on the employee master yet
+            // BTC-FOCUS-05: no crop on the employee master yet; point 96 section 21: the defaults in BTC Settings
+            'category' => trim((string) ($r->Category ?? '')) !== '' ? trim((string) $r->Category) : (string) config('btc.focus_export.category_default', 'N/A'),
+            'crop' => (string) config('btc.focus_export.crop_default', 'All Crop'),
         ] : null;
     }
 
@@ -309,6 +380,21 @@ class BtcFocusExport
             $route = ' ('.trim(self::punch($c, 'Route From').'-'.self::punch($c, 'Route To'), '-').')';
         }
         $remark = trim((string) ($p['_narration_remark'] ?? ''));
+        // point 96 section 25 (15 Dec 2026): a narration template of the bill type in BTC Settings, when Finance sets one
+        $tpl = trim((string) config('btc.narration_templates.'.$c->category, ''));
+        if ($tpl !== '') {
+            $firstCode = (string) (array_key_first($pax) ?? '');
+            $v = ['mode' => $mode, 'employees' => $who, 'employee_name' => trim((string) ($pax[$firstCode] ?? '')), 'employee_code' => $firstCode !== '' ? self::employeeCodeE($firstCode) : '',
+                'guests' => implode(' & ', array_filter(array_map('trim', explode(',', (string) ($c->guests ?? ''))))), 'vendor' => trim((string) $c->vendor_name), 'vendor_state' => $stateName,
+                'room' => $c->category === 'hotel' ? (string) $room : '', 'route' => trim($route, ' ()'), 'from' => (string) $from, 'to' => (string) $to,
+                'invoice_no' => trim((string) $c->bill_no), 'invoice_date' => (string) $billDt, 'expense_type' => self::expenseType($c),
+                'purpose' => trim(preg_replace('/\s+/', ' ', (string) $c->purpose)), 'pnr' => (string) (self::punch($c, 'PNR Number') ?: self::punch($c, 'PNR No') ?: $c->pnr ?? ''),
+                'ticket' => (string) (self::punch($c, 'Ticket Number') ?: ''), 'activity' => trim((string) ($c->focus_activity_type ?? '')),
+                'location' => (string) (self::punch($c, 'Location') ?: $stateName), 'advance_ref' => (string) ($c->adv_instruction_ref ?? ''),
+                'tds_advance' => (float) $c->tds_on_advance > 0 ? '(TDS Deducted On Advance Payment)' : '', 'remark' => $remark, 'case_no' => (string) $c->case_no];
+
+            return [self::renderTemplate($tpl, $v), $err];
+        }
         $n = 'Being '.$mode." of {$who} {$verb} ".trim((string) $c->vendor_name).($stateName !== '' ? ", {$stateName}" : '').($route !== ' ()' ? $route : '')
             .($room && $c->category === 'hotel' ? " in room no. {$room}" : '')
             .($from ? " from Dt.- {$from} to dt.- {$to}" : '')
@@ -317,6 +403,37 @@ class BtcFocusExport
             .($remark !== '' ? ' '.$remark : '');
 
         return [mb_substr(preg_replace('/\s+/', ' ', $n), 0, 500), $err];
+    }
+
+    /** Point 96 section 25: the placeholders a narration template may use. */
+    public const NARRATION_FIELDS = ['mode', 'employees', 'employee_name', 'employee_code', 'guests', 'vendor', 'vendor_state', 'room', 'route', 'from', 'to',
+        'invoice_no', 'invoice_date', 'expense_type', 'purpose', 'pnr', 'ticket', 'activity', 'location', 'advance_ref', 'tds_advance', 'remark', 'case_no'];
+
+    /**
+     * Point 96 section 25: {placeholder}s filled in; a part in [square brackets] is left out when any placeholder in it
+     * is empty (so no "room no. " or "PNR No- " with nothing after it); no 1899 dates, #N/A or #REF!; spaces tidied.
+     */
+    public static function renderTemplate(string $tpl, array $v): string
+    {
+        $val = function (string $k) use ($v): string {
+            $x = trim((string) ($v[$k] ?? ''));
+
+            return preg_match('/#N\/A|#REF!|#VALUE!|1899/', $x) ? '' : $x;
+        };
+        $out = preg_replace_callback('/\[([^\[\]]*)\]/', function ($m) use ($val) {
+            preg_match_all('/\{(\w+)\}/', $m[1], $mm);
+            foreach ($mm[1] as $k) {
+                if ($val($k) === '') {
+                    return '';
+                }
+            }
+
+            return $m[1];
+        }, $tpl);
+        $out = preg_replace_callback('/\{(\w+)\}/', fn ($m) => $val($m[1]), (string) $out);
+        $out = preg_replace(['/\s+/', '/\s+([,.)])/', '/\(\s*\)/', '/(\s*&\s*)+$/'], [' ', '$1', '', ''], (string) $out);
+
+        return mb_substr(trim((string) $out), 0, 500);
     }
 
     /** The vendor's state from the core vendor list (narration "stay in <vendor>, <state>"). */
@@ -600,7 +717,8 @@ class BtcFocusExport
                 $c->focus_jv_doc = $doc;
                 $c->focus_exported_at = now();
                 if ($c->exists) {
-                    BtcCase::whereKey($c->id)->update(['focus_jv_doc' => $doc, 'focus_exported_at' => $c->focus_exported_at]);
+                    BtcCase::whereKey($c->id)->update(['focus_jv_doc' => $doc, 'focus_exported_at' => $c->focus_exported_at]
+                        + (self::hasControl() ? ['focus_status' => 'generated', 'focus_status_at' => now(), 'focus_status_by' => auth()->user()->name ?? 'system'] : []));
                 }
                 $n = count($plan);
                 $this->log($c, 'Focus JV '.$doc.' exported ('.$n.' row'.($n > 1 ? 's' : '').', Rs '.number_format((float) $c->bill_amount, 2).')');
@@ -658,8 +776,8 @@ class BtcFocusExport
             $doc = $c->focus_ejv_doc ?: ($assign ? self::nextDoc(config('btc.focus_export.employee_series'), $date, (int) $c->company_id) : '(on export)');   // BTC-FOCUS-05: one per bill
             foreach ($plan as [$e, $entity, $be, $ledger, $sub]) {
                 // as in the sample: the dimensions stay blank in the employee JV (they are on the vendor JV)
-                $rows[] = [$doc, self::xlDate($date), self::employeeAccount($e['code'], $entity), $be, '', '', $narr, $mon, '', 'All Crop',
-                    '', '', $activity, 'N/A', $sub, '', '', '', '', '', $ledger, $e['amount']];
+                $rows[] = [$doc, self::xlDate($date), self::employeeAccount($e['code'], $entity), $be, '', '', $narr, $mon, '', (string) config('btc.focus_export.crop_default', 'All Crop'),
+                    '', '', $activity, (string) config('btc.focus_export.category_default', 'N/A'), $sub, '', '', '', '', '', $ledger, $e['amount']];
             }
             if ($assign && ! $c->focus_ejv_doc) {
                 $c->focus_ejv_doc = $doc;

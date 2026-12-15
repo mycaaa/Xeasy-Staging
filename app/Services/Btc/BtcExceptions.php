@@ -90,6 +90,13 @@ class BtcExceptions
         if ($c->finance_at && ($c->tds_section === 'none' || ! $c->tds_section) && ($t = $safe(fn () => self::tds($c)))) {
             $add('tds', $t);
         }
+        // point 96 section 29 (15 Dec 2026): TDS already deducted on the advance more than the TDS on the bill - Finance review
+        if ($c->finance_at && (float) $c->tds_on_advance > 0 && (float) $c->tds_rate > 0) {
+            $due = round((float) ($c->taxable_amount ?: $c->bill_amount) * (float) $c->tds_rate / 100, 0);
+            if ((float) $c->tds_on_advance > $due + 0.5) {
+                $add('tds', 'TDS on the advance '.$inr($c->tds_on_advance).' is more than the TDS on the bill '.$inr($due).' - excess TDS, Finance review');
+            }
+        }
         if ($c->on_hold ?? false) {
             $add('hold', (string) $c->hold_reason);
         }

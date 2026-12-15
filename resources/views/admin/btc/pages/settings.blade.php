@@ -11,6 +11,9 @@
         @foreach (collect($fields)->groupBy(fn ($f) => $f[2], true) as $group => $items)
             <section class="xe-section mb-3">
                 <div class="xe-section-hdr"><span class="xe-section-title">{{ $group }}</span></div>
+                @if ($group === 'Narration templates')
+                    <div class="px-3 pt-2 small text-muted">Placeholders: @foreach ($narrationFields as $nf)<code>{{ '{'.$nf.'}' }}</code> @endforeach. Example: <code>Being {mode} of {employees} stay in {vendor}[, {vendor_state}][ in room no. {room}] from Dt.- {from} to dt.- {to} vide bill no.- {invoice_no} dt.-{invoice_date}[ For The Purpose of {purpose}][ {tds_advance}]</code></div>
+                @endif
                 <div class="xe-section-body"><div class="row g-2">
                     @foreach ($items as $k => [$label, $type, $g, $help])
                         @php($name = str_replace('.', '__', $k))
@@ -28,6 +31,9 @@
                                             <div class="small text-muted">Nobody has the Admin Booking Queue right yet (BTC Roles &amp; Access).</div>
                                         @endforelse
                                     </div>
+                                @elseif ($type === 'template')
+                                    <textarea class="form-control form-control-sm" id="s_{{ $name }}" name="{{ $name }}" rows="3" maxlength="600">{{ $values[$k] }}</textarea>
+                                    @if (! empty($previews[$k]))<div class="form-text"><b>Now on the latest bill</b> {{ $previews[$k] }}</div>@endif
                                 @elseif ($type === 'nature')
                                     <select class="form-select form-select-sm" id="s_{{ $name }}" name="{{ $name }}">@foreach ($natures as $nk => $nl)<option value="{{ $nk }}" @selected($values[$k] === $nk)>{{ $nl }}</option>@endforeach</select>
                                 @else

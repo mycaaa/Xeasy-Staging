@@ -313,7 +313,10 @@ $(function () {
                         <div class="col-md-5"><label class="btc-label">Nature of payment (decides TDS)</label><select class="form-select form-select-sm" name="tds_nature" onchange="(function(s){const n=NATURES[s.value]; const r=s.form.querySelector('[name=tds_rate]'); if(n&&r){ const pan=(${JSON.stringify(c.vendor_gstin || '')}).toUpperCase(); const ind=pan.length===15&&['P','H'].includes(pan[5]); r.value=n.rate[ind?0:1]; }})(this)">${Object.entries(NATURES).map(([k, n]) => `<option value="${k}" ${k === (c.tds_nature || NATURE_BY_CAT[c.category] || 'none') ? 'selected' : ''}>${n.label}</option>`).join('')}</select></div>
                         ${inp('tds_rate', 'TDS rate %', 'number', c.tds_rate || 0)}${inp('advance_adjusted', 'Advance to set off ₹ (paid ₹' + fmt(c.advance_amount) + ')', 'number', c.advance_amount || 0)}
                         ${d.vendor_year ? `<div class="col-12 small text-muted">This vendor in FY ${esc(d.vendor_year.fy)}: ₹${fmt(d.vendor_year.total)} in ${d.vendor_year.count} bill(s). <label class="ms-2"><input type="checkbox" name="tds_threshold_override" value="1"> TDS not applicable (give remark)</label></div>` : ''}
-                        <input type="hidden" name="taxable_amount" value="${esc(c.taxable_amount || c.bill_amount)}"></div></details></div>`,
+                        <div class="col-md-4"><label class="btc-label">TDS base ₹ (amount before GST)</label><input class="form-control form-control-sm" type="number" step="0.01" name="taxable_amount" value="${esc(c.taxable_amount || c.bill_amount)}">
+                            <div class="small ${c.taxable_amount ? 'text-muted' : 'text-warning'}">${c.taxable_amount ? 'From the invoice (taxable amount)' : 'No taxable amount on the invoice - the full bill is taken; enter the amount before GST if GST is shown separately'}</div></div>
+                        <div class="col-md-8"><label class="btc-label">Reason, if the TDS rate is not the rate of the nature of payment</label><input class="form-control form-control-sm" name="tds_override_reason" maxlength="500" value="${esc(c.tds_override_reason || '')}"></div>
+                        <div class="col-12"><div class="btc-tds-sum small border rounded p-2 bg-light"></div></div></div></details></div>`,
                     rmk(false));
                 break;
             }
@@ -375,6 +378,20 @@ $(function () {
     // History), a compact header and a fixed bottom action bar. Only the layout changes: the same punch form, Focus
     // entry, actions and checks as before (Save punch = save_extraction, Focus Export = confirm_extraction).
     // ============================================================================================================
+    // point 96 sections 27 and 29 (15 Dec 2026): the TDS worked out as Finance fills the payment details (nothing saved)
+    function tdsSum($f, c) {
+        const n = NATURES[$f.find('[name=tds_nature]').val()] || {}, rate = Number($f.find('[name=tds_rate]').val() || 0), base = Number($f.find('[name=taxable_amount]').val() || 0);
+        const pan = String(c.vendor_gstin || '').toUpperCase(), ind = pan.length === 15 && ['P', 'H'].includes(pan[5]);
+        const natRate = n.rate ? Number(n.rate[ind ? 0 : 1]) : 0, total = Math.round(base * rate / 100), adv = Number(c.tds_on_advance || 0), bal = Math.max(0, total - adv);
+        const row = (l, v, b) => `<div class="d-flex justify-content-between ${b ? 'fw-semibold border-top mt-1 pt-1' : ''}"><span class="text-muted">${l}</span><span>${v}</span></div>`;
+        $f.find('.btc-tds-sum').html(`<div style="max-width:460px">${row('Gross invoice amount', '₹' + fmt(c.bill_amount || 0))}${row('TDS base', '₹' + fmt(base))}${row('Section', esc(n.section || 'none'))}${row('Rate', rate + '%' + (rate !== natRate && n.section && n.section !== 'none' ? ' <span class="text-warning">(nature rate ' + natRate + '% - give the reason)</span>' : ''))}
+            ${row('Total applicable TDS', '₹' + fmt(total))}${row('TDS already deducted on the advance', '₹' + fmt(adv))}${row('Balance TDS to deduct now', '₹' + fmt(bal), true)}
+            ${adv > total + 0.5 ? '<div class="text-danger mt-1">TDS on the advance is more than the TDS on the bill - Finance review (excess TDS); nothing more is deducted.</div>' : ''}
+            <div class="text-muted mt-1">TDS reduces the vendor payment, not the expense.</div></div>`);
+    }
+    $(document).on('input change', '#btcActForm [name=tds_nature], #btcActForm [name=tds_rate], #btcActForm [name=taxable_amount]', function () {
+        const $f = $(this).closest('form'); if ($f.find('.btc-tds-sum').length && $f.data('tdsCase')) tdsSum($f, $f.data('tdsCase'));
+    });
     let WS_MODE = false, WS_ENT = 'VNR', WS_LEDOPT = {}, WS_ALLOC = {};
     // point 96 section 20: the Focus ledger / sub-ledger pairs as options (value "ledger||sub")
     function wsLedOpts(ent, l, s, first) {
@@ -457,6 +474,7 @@ $(function () {
         return `<table class="table table-sm table-bordered small mb-0" style="max-width:520px">
             ${row('Gross invoice amount', '₹' + fmt(c.bill_amount || 0))}
             ${row('TDS' + (c.tds_section ? ' (' + esc(c.tds_section) + (c.tds_rate ? ' @ ' + esc(String(c.tds_rate)) + '%' : '') + ')' : ''), '₹' + fmt(c.tds_amount || 0), ['Rule', 'btc-ws-src--r'])}
+            ${Number(c.tds_on_advance || 0) > 0 ? row('TDS already deducted on the advance', '₹' + fmt(c.tds_on_advance)) : ''}
             ${Number(a.requested || 0) > 0 ? row('Vendor advance paid', '₹' + fmt(a.paid || 0)) + row('Advance adjusted against this invoice', '₹' + fmt(c.advance_adjusted || 0)) + row('Advance balance outstanding', '₹' + fmt(a.balance || 0)) : row('Vendor advance', 'none')}
             ${row('Net payable', '<b>₹' + fmt(c.net_payable || (Number(c.bill_amount || 0) - Number(c.tds_amount || 0) - Number(c.advance_adjusted || 0))) + '</b>', ['Rule', 'btc-ws-src--r'])}
         </table><div class="small text-muted mt-1">TDS and the advance set-off are confirmed at Finance level verification (Focus entry step), as before.</div>`;
@@ -652,6 +670,7 @@ $(function () {
                         .done(r => $('#btcPreviewOut').html(journalTable(r.lines) + `<div class="small mt-1">TDS ₹${fmt(r.tds)} (${esc(r.section)}) · Net payable ₹${fmt(r.net)}</div>`))
                         .fail(x => $('#btcPreviewOut').html('<div class="text-danger small">' + esc((x.responseJSON && x.responseJSON.message) || 'Preview failed') + '</div>'));
                 });
+                if ($('#btcActForm .btc-tds-sum').length) { $('#btcActForm').data('tdsCase', c); tdsSum($('#btcActForm'), c); }
                 $('#btcActForm .btc-vpick').each(function () { if ($.fn.select2) $(this).select2({dropdownParent: $('#btcCaseModal'), width: '100%', allowClear: true, placeholder: 'Type to search the vendor'}); });
                 $('#btcReread').on('click', function () {   // BTC-V2: read the attached invoice again (fills empty fields)
                     $('#btcRereadMsg').text('Reading…');

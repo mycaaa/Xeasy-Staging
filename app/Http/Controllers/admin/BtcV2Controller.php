@@ -776,6 +776,43 @@ class BtcV2Controller extends Controller
     }
 
     /**
+     * Point 96 section 24 (15 Dec 2026): Focus export history - every downloaded import file (newest first) with its
+     * bills and their accounting status; Finance records posted / failed / reversed and can download a file again
+     * (same DocNos, nothing renumbered).
+     */
+    public function focusBatches(Request $request)
+    {
+        $this->need('btc.finance|btc.treasury|btc.fin_approver|btc.verifier|btc.audit');
+        abort_unless(\App\Services\Btc\BtcFocusExport::hasControl(), 503, 'Run the BTC database update (0050) first.');
+        $company = (int) session('company_id', 1);
+        $batches = DB::table('btc_focus_batches')->where('company_id', $company)->orderByDesc('id')->paginate(25)->withQueryString();
+        $ids = collect($batches->items())->flatMap(fn ($b) => (array) json_decode((string) $b->case_ids, true))->unique()->all();
+        $cases = BtcCase::whereIn('id', $ids)->get(['id', 'case_no', 'vendor_name', 'bill_no', 'bill_amount', 'emp_code', 'emp_name', 'focus_jv_doc', 'focus_ejv_doc',
+            'focus_status', 'focus_status_at', 'focus_status_by', 'focus_status_note', 'status'])->keyBy('id');
+        $counts = BtcCase::where('company_id', $company)->whereNotNull('focus_jv_doc')->whereNotIn('status', ['cancelled', 'rejected'])
+            ->selectRaw("COALESCE(focus_status, 'generated') as s, COUNT(*) as n")->groupBy('s')->pluck('n', 's');
+
+        return view('admin.btc.pages.focus_batches', app(BtcController::class)->caseWindowData() + ['title' => 'Focus export history', 'icon' => 'ri-history-line',
+            'sub' => 'Downloaded Focus import files and each bill\'s accounting status', 'batches' => $batches, 'cases' => $cases, 'counts' => $counts,
+            'statuses' => \App\Services\Btc\BtcFocusExport::STATUSES, 'canMark' => auth()->user()->can('btc.finance') || auth()->user()->can('btc.fin_approver') || auth()->user()->can('btc.admin')]);
+    }
+
+    public function focusStatus(Request $request)
+    {
+        $this->need('btc.finance|btc.fin_approver');
+        $request->validate(['ids' => 'required|array|max:500', 'ids.*' => 'integer', 'status' => 'required|in:posted,failed,reversed', 'note' => 'nullable|string|max:500']);
+        $ids = $this->cases()->whereIn('id', $request->input('ids'))->pluck('id')->all();
+        try {
+            $n = \App\Services\Btc\BtcFocusExport::setStatus($ids, (string) $request->input('status'), (string) $request->input('note'), auth()->user());
+        } catch (\RuntimeException $e) {
+            return back()->withErrors(['status' => $e->getMessage()]);
+        }
+
+        return back()->with('success', $n ? $n.' bill'.($n === 1 ? '' : 's').' marked '.\App\Services\Btc\BtcFocusExport::STATUSES[$request->input('status')].'.'
+            : 'Nothing changed - only exported bills can be marked posted or failed, and only posted bills reversed.');
+    }
+
+    /**
      * BTC-FOCUS-01 (20 Nov 2026, tracker items 7 and 8): Focus import files from the Treasury screen.
      *  jv   vendor JV for instructed bills not yet exported; ejv employee JV; bank = payments recorded, not exported.
      * ?check=1 gives the check sheet only (no document numbers used). Each file has the import sheet in the exact
@@ -894,8 +931,17 @@ class BtcV2Controller extends Controller
         };
         $pass = collect($out['check'])->where('result', 'Pass')->count();
         \Illuminate\Support\Facades\Log::info('btc focus file', ['kind' => $kind, 'assign' => $assign, 'pass' => $pass, 'fail' => count($out['check']) - $pass, 'by' => auth()->id()]);
+        $fileName = ($assign ? $name : $name.'_check').'_'.now()->format('Ymd_His').'.xlsx';
+        // point 96 section 24 (15 Dec 2026): each downloaded import file is kept as a batch; its bills become "exported"
+        // (a download is never taken as posting - Finance confirms that on Focus export history)
+        if ($assign && $out['rows']) {
+            $passed = collect($out['check'])->where('result', 'Pass')->pluck('case')->all();
+            $inFile = $kind === 'bank' && ! $again ? BtcCase::whereIn('id', collect($pays)->pluck('btc_case_id'))->get() : $cases;
+            \App\Services\Btc\BtcFocusExport::recordBatch($again ? 'day' : $kind, $fileName, $inFile->whereIn('case_no', $passed), $out['rows'], $cols,
+                $again && ($request->filled('ids') || ! $request->boolean('new_only')));
+        }
 
-        return \Maatwebsite\Excel\Facades\Excel::download($book, ($assign ? $name : $name.'_check').'_'.now()->format('Ymd_His').'.xlsx');
+        return \Maatwebsite\Excel\Facades\Excel::download($book, $fileName);
     }
 
     /**

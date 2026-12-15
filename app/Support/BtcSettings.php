@@ -34,6 +34,8 @@ class BtcSettings
         $f['focus_export.vendor_doc'] = ['Vendor JV number', 'text', 'Focus export', '{fys} = 26-27, {fy} = 2026-27, {ddmm} = day and month of the export; a running number for the financial year is added'];
         $f['focus_export.employee_series'] = ['Employee JV number', 'text', 'Focus export', '{fy} = 2026-27; a running number is added'];
         $f['focus_export.activity_default'] = ['Activity when none is chosen', 'text', 'Focus export', 'Focus code, e.g. All Activity'];
+        $f['focus_export.crop_default'] = ['Crop when the masters give none', 'text', 'Focus export', 'Focus code, e.g. All Crop'];
+        $f['focus_export.category_default'] = ['Category when the employee master gives none', 'text', 'Focus export', 'Focus code, e.g. N/A (not the same as blank or ZZ N/A)'];
         // BTC-FLOW-01 / BTC-READER-01 (18 Nov 2026)
         $f['boarding_pass_before_verify'] = ['Air: boarding pass needed before the Focus entry', 'bool', 'Controls', 'Off = Finance goes on; the boarding pass is chased and still needed to close'];
         $f['reader.enabled'] = ['Read uploaded invoices automatically', 'bool', 'Data extraction', 'Uses the same bill-reading service as the claim screens'];
@@ -52,6 +54,10 @@ class BtcSettings
         $f['notify.redirect_to'] = ['Test mode: send every mail to this address instead', 'text', 'Mails', 'Leave empty to mail the real people'];
         foreach (\App\Services\Btc\BtcNotifier::STAGES as $k => [$who, $days]) {
             $f["sla.{$k}"] = ['Days allowed: '.$who, 'int', 'Time limits (escalation)', 'Default '.$days];
+        }
+        // point 96 section 25 (15 Dec 2026): narration template per bill type (empty = the built-in narration)
+        foreach (config('btc.categories', []) as $k => $c) {
+            $f["narration_templates.{$k}"] = ['Narration: '.$c['label'], 'template', 'Narration templates', 'Empty = the built-in narration. {placeholders}; a part in [ ] is left out when its placeholder is empty'];
         }
         foreach (config('btc.categories', []) as $k => $c) {
             $f["focus.expense_ledgers.{$k}"] = ['Expense ledger: '.$c['label'], 'text', 'Focus ledgers', ''];
@@ -115,6 +121,13 @@ class BtcSettings
             $new = (string) (is_bool($c = self::cast($raw, $type)) ? (int) $c : $c);
             $old = config('btc.'.$k);
             $oldS = is_bool($old) ? (string) (int) $old : (string) $old;
+            if ($type === 'template') {   // point 96 section 25: placeholders must be known ones
+                $new = mb_substr($new, 0, 600);
+                preg_match_all('/\{(\w+)\}/', $new, $mm);
+                if ($bad = array_diff($mm[1], \App\Services\Btc\BtcFocusExport::NARRATION_FIELDS)) {
+                    throw new \RuntimeException($label.': unknown placeholder {'.implode('}, {', $bad).'}.');
+                }
+            }
             if ($new === $oldS || ($type === 'text' && $new === '' && ! in_array($k, ['notify.redirect_to', 'reader.public_base'], true))) {
                 continue;
             }

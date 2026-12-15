@@ -5,8 +5,8 @@
     @include('admin.btc.pages._nav', ['title' => $title, 'icon' => $icon, 'sub' => $sub])
     @if (! empty($focusExport))
         <div class="d-flex gap-2 mb-2">
-            <a class="xe-btn xe-btn-green" href="{{ route('btc.export.focus') }}"><i class="ri-file-excel-2-line"></i> Export Focus entries not yet exported</a>
-            <span class="small text-muted align-self-center">The export file follows the existing Focus JV format; each case records when it was exported.</span>
+            <a class="xe-btn xe-btn-green" href="{{ route('btc.export.focus') }}"><i class="ri-file-excel-2-line"></i> Journal listing of verified bills (Excel)</a>
+            <span class="small text-muted align-self-center">A listing of the Dr / Cr lines to review - not a Focus import file. Focus import files come from the Punch Screen's day file and Treasury; see <a href="{{ route('btc.focus.history') }}">Focus export history</a>.</span>
         </div>
     @endif
     @if (! empty($punchSheet))
@@ -22,7 +22,7 @@
             <div><label class="form-label small mb-1" for="psDay">Bills exported on</label><input type="date" id="psDay" name="exported_on" value="{{ now()->toDateString() }}" class="form-control form-control-sm"></div>
             <div class="form-check mb-1"><input class="form-check-input" type="checkbox" name="new_only" value="1" id="psNew" checked><label class="form-check-label small" for="psNew">Only bills not in an earlier download</label></div>
             <button class="xe-btn xe-btn-green"><i class="ri-file-excel-2-line"></i> Download the day's consolidated file</button>
-            <span class="small text-muted">Each Focus Export adds the bill to the day's list; one file holds every bill of the day (vendor JV, employee JV and the check sheet). Each bill keeps its own DocNo.</span>
+            <span class="small text-muted">Each Focus Export adds the bill to the day's list; one file holds every bill of the day (vendor JV, employee JV and the check sheet). Each bill keeps its own DocNo. Downloaded files and posting status: <a href="{{ route('btc.focus.history') }}">Focus export history</a>.</span>
         </form>
     @endif
     @if (! empty($pick) && $rows->count())
