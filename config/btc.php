@@ -185,7 +185,8 @@ return [
             'bill_particulars' => 'Description / particulars', 'taxable_amount' => 'Taxable amount', 'cgst_amount' => 'CGST', 'sgst_amount' => 'SGST',
             'igst_amount' => 'IGST', 'other_charges' => 'Other charges', 'bill_amount' => 'Total invoice amount', 'bill_period' => 'Invoice / service period',
         ],
-        'required' => ['vendor_name', 'bill_no', 'bill_date', 'taxable_amount', 'bill_amount'],
+        // point 96 section 26 (15 Dec 2026): no GST input credit on BTC - the taxable amount is not needed to punch a bill
+        'required' => ['vendor_name', 'bill_no', 'bill_date', 'bill_amount'],
         'company_state' => env('BTC_COMPANY_GST_STATE', '22'),   // GSTIN state code of the buyer: same state = CGST + SGST, else IGST
         // BTC-SCAN-01 (19 Nov 2026): every bill is punched (checked) by a person on the Punch Screen; true = a bill read
         // completely goes straight to Finance Verifier 1
@@ -406,7 +407,8 @@ return [
         'vendor_doc' => env('BTC_FOCUS_JV_DOC', 'JV/BTC/{fys}/{ddmm}/'),
         'employee_series' => 'EJV/BTC/{fy}/',        // EJV/BTC/2026-27/0001
         'bank_series' => 'BP/BTC/{fy}/',             // payment release (Focus Bank Payment - non cheque)
-        'employee_account' => 'BTC-E{code4}',        // employee BTC account in Focus, e.g. BTC-E1301
+        // point 96 section 17 (15 Dec 2026): BTC- + the employee's own Focus code - VNR E-series (BTC-E1301), VVNR V-series unpadded (BTC-V2551)
+        'employee_account' => ['VNR' => 'BTC-E{code4}', 'VVNR' => 'BTC-V{code}'],
         'cash_bank_ac' => env('BTC_FOCUS_BANK_AC', 'BANK-26'),
         'pmt_category' => env('BTC_FOCUS_PMT_CATEGORY', 'Staff Expense reimbursement'),   // as in the Treasury sample - Finance to confirm for BTC
         // payment voucher dimensions of the paying office (Treasury sample "Payment Export")

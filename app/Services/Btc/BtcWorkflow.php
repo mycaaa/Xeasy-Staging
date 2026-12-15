@@ -1391,7 +1391,8 @@ class BtcWorkflow
         self::applyPax($c, $d);
         $first = array_key_first(BtcFocusExport::pax($c));
         $ent = $first ? ((new BtcFocusExport)->employee((string) $first)['entity'] ?? 'VNR') : 'VNR';
-        [$lc, $sc] = BtcFocusExport::ledger($c, $ent);
+        // point 96 section 20: Finance's ledger choice on the Punch Screen first, the Focus ledgers' suggestion otherwise
+        [$lc, $sc] = BtcFocusExport::chosenLedger($c, ['line' => '', 'kind' => '', 'code' => '', 'type' => BtcFocusExport::expenseType($c)], $ent);
         if ($lc) {
             $c->expense_ledger = mb_substr((string) $lc, 0, 100);
             $c->cost_centre = mb_substr((string) ($sc ?: 'N/A'), 0, 100);

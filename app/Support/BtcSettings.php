@@ -23,9 +23,17 @@ class BtcSettings
             'mismatch_pct' => ['Bill above the approved / booked amount by more than (%)', 'int', 'Controls', 'Flagged as request mismatch in the Exception Queue'],
             'focus.employee_btc_ledger' => ['Employee BTC ledger name pattern', 'text', 'Focus ledgers', '{first_name} = employee first name'],
             'focus.tds_ledger' => ['TDS ledger', 'text', 'Focus ledgers', ''],
-            'focus.gst_input_ledger' => ['GST input ledger', 'text', 'Focus ledgers', ''],
+            'focus.gst_input_ledger' => ['GST input ledger (not used for BTC - no input credit; kept for old records)', 'text', 'Focus ledgers', 'Point 96 section 26: GST stays in the BTC expense'],
             'focus.vendor_advance_ledger' => ['Vendor advance ledger', 'text', 'Focus ledgers', ''],
         ];
+        // point 96 sections 17, 19, 21, 24 (15 Dec 2026): the Focus export values Finance may review or change
+        $f['focus_export.business_entity.VNR'] = ['Business Entity: VNR', 'text', 'Focus export', 'Confirmed 120 for every company under BTC'];
+        $f['focus_export.business_entity.VVNR'] = ['Business Entity: VVNR', 'text', 'Focus export', 'Confirmed 120 for every company under BTC'];
+        $f['focus_export.employee_account.VNR'] = ['Employee BTC account: VNR (E-series)', 'text', 'Focus export', '{code4} = employee no. in 4 digits, e.g. BTC-E{code4} -> BTC-E0423'];
+        $f['focus_export.employee_account.VVNR'] = ['Employee BTC account: VVNR (V-series)', 'text', 'Focus export', '{code} = employee no. as it is, e.g. BTC-V{code} -> BTC-V2551'];
+        $f['focus_export.vendor_doc'] = ['Vendor JV number', 'text', 'Focus export', '{fys} = 26-27, {fy} = 2026-27, {ddmm} = day and month of the export; a running number for the financial year is added'];
+        $f['focus_export.employee_series'] = ['Employee JV number', 'text', 'Focus export', '{fy} = 2026-27; a running number is added'];
+        $f['focus_export.activity_default'] = ['Activity when none is chosen', 'text', 'Focus export', 'Focus code, e.g. All Activity'];
         // BTC-FLOW-01 / BTC-READER-01 (18 Nov 2026)
         $f['boarding_pass_before_verify'] = ['Air: boarding pass needed before the Focus entry', 'bool', 'Controls', 'Off = Finance goes on; the boarding pass is chased and still needed to close'];
         $f['reader.enabled'] = ['Read uploaded invoices automatically', 'bool', 'Data extraction', 'Uses the same bill-reading service as the claim screens'];

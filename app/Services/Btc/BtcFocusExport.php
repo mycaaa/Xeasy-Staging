@@ -38,7 +38,7 @@ class BtcFocusExport
     /** Date formats per file, as in the samples. */
     public const DATE_FORMATS = ['jv' => ['Date' => 'dd/mm/yy', 'Bill Date' => 'dd/mm/yyyy'], 'ejv' => ['Date' => 'dd/mm/yyyy'], 'bank' => ['Date' => 'dd-mm-yyyy']];
 
-    private array $empCache = [];
+    private static array $empCache = [];
 
     public static function ready(): bool
     {
@@ -93,11 +93,75 @@ class BtcFocusExport
         return strtr($pattern, ['{fys}' => self::fyShort($date), '{fy}' => self::fy($date), '{ddmm}' => Carbon::parse($date ?: now())->format('dm')]).$n;
     }
 
-    public static function employeeAccount(string $empCode): string
+    /**
+     * Point 96 section 17 (15 Dec 2026): Employee BTC account = "BTC-" + the employee's own Focus code - E-series
+     * (VNR) as E + 4 digits (BTC-E0423), V-series (VVNR) as V + the number unpadded (BTC-V2551, BTC-V321), as in the
+     * Travel Desk import sheet and the posted JVs. A V-series employee is never turned into E-series.
+     */
+    public static function employeeAccount(string $empCode, ?string $entity = null): string
     {
-        $code = preg_replace('/\D/', '', $empCode);
+        $raw = strtoupper(trim($empCode));
+        if (preg_match('/^([EV])\d+$/', $raw, $m)) {
+            $entity = $m[1] === 'V' ? 'VVNR' : 'VNR';
+        } elseif ($entity === null) {
+            $entity = (self::$empCache[trim($empCode)]['entity'] ?? null) ?: ((new self)->employee($empCode)['entity'] ?? 'VNR');
+        }
+        $code = ltrim(preg_replace('/\D/', '', $raw), '0') ?: '0';
+        $cfg = config('btc.focus_export.employee_account');
+        $pat = is_array($cfg) ? (string) ($cfg[$entity] ?? $cfg['VNR'] ?? 'BTC-E{code4}') : (string) ($cfg ?: 'BTC-E{code4}');
 
-        return strtoupper(strtr((string) config('btc.focus_export.employee_account', 'BTC-E{code4}'), ['{code4}' => str_pad($code, 4, '0', STR_PAD_LEFT), '{code}' => $code]));
+        return strtoupper(strtr($pat, ['{code4}' => str_pad($code, 4, '0', STR_PAD_LEFT), '{code}' => $code]));
+    }
+
+    /** The employee's own Focus code (E0423 / V2551) - "BTC-" taken off the Employee BTC account. */
+    public static function employeeCodeE(string $code, ?string $entity = null): string
+    {
+        return substr(self::employeeAccount($code, $entity), 4);
+    }
+
+    /** Point 96 section 20: key of one allocation row (bill line + person), for Finance's ledger choice of that row. */
+    public static function allocKey(array $e): string
+    {
+        return substr(md5(($e['line'] ?? '').'|'.($e['kind'] ?? '').'|'.(($e['code'] ?? '') !== '' ? $e['code'] : ($e['name'] ?? ''))), 0, 12);
+    }
+
+    /** The entity of an allocation row: the employee's company; a guest's share the requester's. */
+    public function entityOf(BtcCase $c, array $e): string
+    {
+        if (($e['kind'] ?? '') === 'employee' && ($m = $this->employee((string) $e['code']))) {
+            return $m['entity'];
+        }
+        $m = $c->emp_code ? $this->employee((string) $c->emp_code) : null;
+
+        return $m['entity'] ?? ((int) $c->company_id === 11 ? 'VVNR' : 'VNR');
+    }
+
+    /**
+     * Point 96 section 20 (15 Dec 2026): the expense ledger and sub-ledger of an allocation row - Finance's choice for
+     * the row, else Finance's choice for the bill, else the Focus ledgers' suggestion for the line's type of expense
+     * (and activity). Finance's choice is checked against the Focus ledgers of the entity; nothing is substituted.
+     *
+     * @return array{0: ?string, 1: ?string, 2: ?string, 3: string} ledger, sub-ledger, error, source (row / bill / suggested)
+     */
+    public static function chosenLedger(BtcCase $c, array $e, string $entity): array
+    {
+        $p = json_decode((string) ($c->punch_json ?? ''), true) ?: [];
+        $row = (array) ($p['_alloc'][self::allocKey($e)] ?? []);
+        foreach ([[$row['l'] ?? '', $row['s'] ?? '', 'row'], [$p['_ledger'] ?? '', $p['_sub'] ?? '', 'bill']] as [$l, $sub, $src]) {
+            $l = trim((string) $l);
+            if ($l === '') {
+                continue;
+            }
+            $pair = FocusLedgers::pairFor($entity, $l, (string) $sub);
+            if (! $pair) {
+                return [null, null, "Ledger {$l} / sub ledger ".(trim((string) $sub) ?: 'N/A')." is not a {$entity} ledger in the Focus ledgers (BTC Settings) - choose another on the Accounting Details tab", $src];
+            }
+
+            return [$pair[0], $pair[1], null, $src];
+        }
+        [$l, $sub, $err] = self::ledger($c->replicate()->forceFill(['focus_expense_type' => $e['type'] ?? self::expenseType($c)]), $entity);
+
+        return [$l, $sub, $err ? $err.' Or choose the ledger and sub ledger on the Accounting Details tab.' : null, 'suggested'];
     }
 
     /** Employee master values (HRIMS) by employee code; null when the code is not in the master. */
@@ -107,8 +171,8 @@ class BtcFocusExport
         if ($empCode === '') {
             return null;
         }
-        if (array_key_exists($empCode, $this->empCache)) {
-            return $this->empCache[$empCode];
+        if (array_key_exists($empCode, self::$empCache)) {
+            return self::$empCache[$empCode];
         }
         $r = null;
         try {
@@ -132,7 +196,7 @@ class BtcFocusExport
         }
         $v = fn ($x) => trim((string) $x) !== '' ? trim((string) $x) : 'N/A';
 
-        return $this->empCache[$empCode] = $r ? [
+        return self::$empCache[$empCode] = $r ? [
             'employee_id' => (int) $r->EmployeeID,
             'code' => (string) $r->EmpCode,
             'name' => trim(preg_replace('/\s+/', ' ', $r->Fname.' '.$r->Sname.' '.$r->Lname)),
@@ -274,11 +338,6 @@ class BtcFocusExport
         }
 
         return mb_substr($docs[0].'-'.substr((string) end($docs), -4), 0, 40);
-    }
-
-    public static function employeeCodeE(string $code): string
-    {
-        return 'E'.str_pad(preg_replace('/\D/', '', $code), 4, '0', STR_PAD_LEFT);
     }
 
     /** BTC-JV-34: "E1001", "1001", "e01001" -> "1001" (the employee code as the master keeps it). */
@@ -499,24 +558,15 @@ class BtcFocusExport
             $err = array_merge($err, $eerr);
             [$req, $billEntity] = $this->billEntity($c, $entries);
             $first = $req;
-            $ledgers = [];
-            $ledgerOf = function (string $type, string $entity) use ($c, &$ledgers, &$err) {
-                $k = $type.'|'.$entity;
-                if (! isset($ledgers[$k])) {
-                    $ledgers[$k] = self::ledger($c->replicate()->forceFill(['focus_expense_type' => $type]), $entity);
-                    if ($ledgers[$k][2]) {
-                        $err[] = $ledgers[$k][2];
-                    }
-                }
-
-                return $ledgers[$k];
-            };
             $be = fn (string $entity) => (string) (config('btc.focus_export.business_entity')[$entity] ?? '');
             $plan = [];
             foreach ($entries as $e) {
                 $m = $e['kind'] === 'employee' ? $this->employee($e['code']) : $req;
                 $entity = $m['entity'] ?? $billEntity;
-                [$ledger, $sub] = $ledgerOf($e['type'], $entity);
+                [$ledger, $sub, $lerr] = self::chosenLedger($c, $e, $entity);   // point 96 section 20
+                if ($lerr) {
+                    $err[] = $lerr;
+                }
                 if ($be($entity) === '') {
                     $err[] = "Business Entity for {$entity} not set";
                 }
@@ -537,8 +587,12 @@ class BtcFocusExport
             $doc = $c->focus_jv_doc ?: ($assign ? self::nextJvDoc(now(), (int) $c->company_id) : '(on export)');
             $at = $c->focus_exported_at ? Carbon::parse($c->focus_exported_at) : now();
             foreach ($plan as [$e, $m, $entity, $ledger, $sub]) {
-                $dr = $e['kind'] === 'employee' ? self::employeeAccount($e['code']) : (string) $ledger;
-                $rows[] = [$doc, self::xlDate($at), $at->format('H:i:s'), $be($entity), '', '', (string) $c->bill_no, self::xlDate($c->bill_date), $m['department'], $sub,
+                // point 96 sections 16-17: an employee's share Dr his Employee BTC account (Cost Center N/A - the expense
+                // ledger and sub-ledger go on the employee JV), a guest's share Dr the expense ledger with its sub-ledger
+                // in Cost Center, as in the Travel Desk import sheet
+                $emp = $e['kind'] === 'employee';
+                $dr = $emp ? self::employeeAccount($e['code'], $entity) : (string) $ledger;
+                $rows[] = [$doc, self::xlDate($at), $at->format('H:i:s'), $be($entity), '', '', (string) $c->bill_no, self::xlDate($c->bill_date), $m['department'], $emp ? 'N/A' : ($sub ?: 'N/A'),
                     $m['business_unit'], $activity, $m['location'], $m['state'], $m['category'] ?? 'N/A', $m['crop'] ?? 'All Crop', $m['region'], $m['function'], $m['vertical'],
                     $m['sub_department'], $m['zone'], $dr, strtoupper((string) $c->vendor_code), $e['amount'], $narr, '', '', '', ''];
             }
@@ -577,7 +631,7 @@ class BtcFocusExport
             foreach ($emp as $e) {
                 $m = $this->employee($e['code']);
                 $entity = $m['entity'] ?? $billEntity;
-                [$ledger, $sub, $lerr] = self::ledger($c->replicate()->forceFill(['focus_expense_type' => $e['type']]), $entity);
+                [$ledger, $sub, $lerr] = self::chosenLedger($c, $e, $entity);   // point 96 section 20
                 if ($lerr) {
                     $err[] = $lerr;
                 }
@@ -604,7 +658,7 @@ class BtcFocusExport
             $doc = $c->focus_ejv_doc ?: ($assign ? self::nextDoc(config('btc.focus_export.employee_series'), $date, (int) $c->company_id) : '(on export)');   // BTC-FOCUS-05: one per bill
             foreach ($plan as [$e, $entity, $be, $ledger, $sub]) {
                 // as in the sample: the dimensions stay blank in the employee JV (they are on the vendor JV)
-                $rows[] = [$doc, self::xlDate($date), self::employeeAccount($e['code']), $be, '', '', $narr, $mon, '', 'All Crop',
+                $rows[] = [$doc, self::xlDate($date), self::employeeAccount($e['code'], $entity), $be, '', '', $narr, $mon, '', 'All Crop',
                     '', '', $activity, 'N/A', $sub, '', '', '', '', '', $ledger, $e['amount']];
             }
             if ($assign && ! $c->focus_ejv_doc) {

@@ -375,7 +375,27 @@ $(function () {
     // History), a compact header and a fixed bottom action bar. Only the layout changes: the same punch form, Focus
     // entry, actions and checks as before (Save punch = save_extraction, Focus Export = confirm_extraction).
     // ============================================================================================================
-    let WS_MODE = false;
+    let WS_MODE = false, WS_ENT = 'VNR', WS_LEDOPT = {}, WS_ALLOC = {};
+    // point 96 section 20: the Focus ledger / sub-ledger pairs as options (value "ledger||sub")
+    function wsLedOpts(ent, l, s, first) {
+        const list = WS_LEDOPT[ent] || [], cur = (l || '') + '||' + (s || 'N/A');
+        let has = false;
+        const o = list.map(x => { const v = x.l + '||' + x.s; const sel = l && v.toUpperCase() === cur.toUpperCase(); has = has || sel;
+            return `<option value="${esc(v)}" ${sel ? 'selected' : ''}>${esc((x.ln || x.l) + ' (' + x.l + ') - ' + (x.sn || x.s) + (x.s !== 'N/A' ? ' (' + x.s + ')' : ''))}</option>`; }).join('');
+        return `<option value="">${esc(first)}</option>` + (l && !has ? `<option value="${esc(cur)}" selected>${esc(l + ' / ' + (s || 'N/A'))} (not in the ${ent} list)</option>` : '') + o;
+    }
+    function wsLedRows(rows) {
+        if (!rows.length) return '<span class="text-muted">No allocation yet.</span>';
+        const src = {row: 'Finance (row)', bill: 'Finance (bill)', suggested: 'Suggested - confirm'};
+        return `<div class="d-flex gap-2 align-items-center mb-2"><select class="form-select form-select-sm" id="wsBulkPick" style="max-width:60%">${wsLedOpts(rows[0].entity, '', '', '- ledger for the ticked rows -')}</select>
+                <button type="button" class="btn btn-sm btn-outline-primary" id="wsBulkDo">Apply to ticked rows</button><button type="button" class="btn btn-sm btn-link" id="wsBulkClear">Ticked rows: same as the bill</button></div>
+            <table class="table table-sm table-bordered mb-0"><thead class="table-light"><tr><th><input type="checkbox" id="wsAllTick"></th><th>Who</th><th>Bill line</th><th class="text-end">Amount ₹</th><th>Dr account (vendor JV)</th><th>Expense ledger / sub ledger</th></tr></thead><tbody>
+            ${rows.map(r => `<tr data-key="${r.key}" data-ent="${r.entity}"><td><input type="checkbox" class="wsTick"></td><td>${esc((r.code ? r.code + ' - ' : '') + r.name)}<div class="text-muted">${r.kind === 'guest' ? 'Guest' : 'Employee'} · ${r.entity}</div></td><td>${esc(r.line)}<div class="text-muted">${esc(r.type)}</div></td><td class="text-end">${fmt(r.amount)}</td>
+                <td>${r.kind === 'employee' ? esc(r.account || '') : 'Direct expense (ledger)'}</td>
+                <td><select class="form-select form-select-sm wsRowPick">${wsLedOpts(r.entity, (WS_ALLOC[r.key] || {}).l, (WS_ALLOC[r.key] || {}).s, 'Same as the bill')}</select>
+                <div class="${r.error ? 'text-danger' : 'text-muted'}">${r.error ? esc(r.error) : esc((r.ledger || '-') + ' / ' + (r.sub || 'N/A') + ' · ' + (src[r.source] || r.source))}</div></td></tr>`).join('')}</tbody></table>`;
+    }
+    function wsAllocSave() { $('#wsAllocH').val(JSON.stringify(WS_ALLOC)).trigger('change'); $('#wsLedL').trigger('change'); }
     const WS_TAX = ['vendor_gstin', 'taxable_amount', 'cgst_amount', 'sgst_amount', 'igst_amount', 'other_charges', 'hsn_sac', 'gst_rate'];
     const wsCard = (letter, title, inner, id) => `<div class="btc-ws-card" ${id ? 'id="' + id + '"' : ''}><div class="btc-ws-card-h"><span class="btc-ws-letter">${letter}</span>${esc(title)}</div>${inner}</div>`;
     function wsInvoiceFields(c, d) {
@@ -422,6 +442,13 @@ $(function () {
             <div class="col-md-4"><label class="btc-label">Mode (narration)</label><input class="form-control form-control-sm btc-fx" name="punch[_mode]" value="${esc(P.mode || '')}" maxlength="60"></div>
             <div class="col-md-8"><label class="btc-label">Narration remark (added at the end, optional)</label><input class="form-control form-control-sm btc-fx" name="punch[_narration_remark]" value="${esc(P.narration_remark || '')}" maxlength="200" placeholder="e.g. (TDS Deducted On Advance Payment)"></div>
         </div>
+        <div class="row g-2 mt-1">
+            <div class="col-md-9"><label class="btc-label">Expense ledger and sub ledger for this bill <span class="btc-ws-src">Finance</span></label>
+                <select class="form-select form-select-sm" id="wsLedPick">${wsLedOpts(WS_ENT, P.ledger, P.sub, '- choose from the Focus ledgers -')}</select>
+                <input type="hidden" class="btc-fx" name="punch[_ledger]" id="wsLedL" value="${esc(P.ledger || '')}"><input type="hidden" name="punch[_sub]" id="wsLedS" value="${esc(P.sub || '')}">
+                <input type="hidden" name="punch[_alloc]" id="wsAllocH" value="${esc(JSON.stringify(WS_ALLOC))}">
+                <div class="small text-muted mt-1" id="wsLedHint"></div></div>
+        </div>
         <div class="small text-muted mt-2">Where the values come from: <span class="btc-ws-src">Finance</span> chosen here · <span class="btc-ws-src btc-ws-src--m">Master</span> employee account, entity and dimensions from the Employee Master · <span class="btc-ws-src btc-ws-src--s">BTC Settings</span> ledger and sub-ledger codes by type of expense (Focus ledgers) · <span class="btc-ws-src btc-ws-src--r">Rule</span> equal split, TDS by nature of payment, net payable.</div>`;
     }
     function wsPayment(c, d) {
@@ -465,6 +492,7 @@ $(function () {
             </div>
             <div class="tab-pane fade" id="wsTabAcc" role="tabpanel">
                 ${wsCard('', 'Focus entry inputs', wsAccountingInputs(c, d))}
+                ${wsCard('', 'Employee-wise allocation and ledgers', '<div id="wsLedRows" class="small text-muted">Choose the employee(s)…</div>')}
                 ${wsCard('', 'Employee BTC accounts, vendor JV and employee JV (Focus codes)', '<div id="btcFocusOut" class="small text-muted">Choose the employee(s) to see the Focus entry…</div>')}
                 ${wsCard('', 'TDS, vendor advance and net payable', wsPayment(c, d))}
             </div>
@@ -477,6 +505,24 @@ $(function () {
         $('#wsCounts').html(`<span class="btc-ws-chip">Employees ${s.employees ?? 0}</span><span class="btc-ws-chip">Guests ${s.guests ?? 0}</span><span class="btc-ws-chip">Total ${(s.employees || 0) + (s.guests || 0)}</span>${s.requested_pax ? `<span class="btc-ws-chip ${s.requested_pax !== (s.employees || 0) + (s.guests || 0) ? 'btc-ws-chip--warn' : ''}">Requested pax ${s.requested_pax}</span>` : ''}`);
         const ppl = s.people || [];
         $('#wsAlloc').removeClass('text-muted').html(ppl.length ? `<table class="table table-sm table-bordered mb-0"><tr class="table-light"><th>Who</th><th>Type</th><th class="text-end">Amount ₹</th></tr>${ppl.map(p => `<tr><td>${esc((p.code ? p.code + ' - ' : '') + p.name)}</td><td>${p.kind === 'guest' ? 'Guest (direct expense)' : 'Employee (Employee BTC)'}</td><td class="text-end">${fmt(p.amount)}</td></tr>`).join('')}</table>` : '<span class="text-muted">No employee or guest yet.</span>');
+        const rows = s.rows || [];
+        $('#wsLedRows').removeClass('text-muted').html(wsLedRows(rows));
+        $('#wsLedRows .wsRowPick').on('change', function () {
+            const k = $(this).closest('tr').data('key'), v = String($(this).val() || '');
+            if (v) { const [l, sb] = v.split('||'); WS_ALLOC[k] = {l: l, s: sb || 'N/A'}; } else delete WS_ALLOC[k];
+            wsAllocSave();
+        });
+        $('#wsAllTick').on('change', function () { $('#wsLedRows .wsTick').prop('checked', this.checked); });
+        $('#wsBulkDo, #wsBulkClear').on('click', function () {
+            const v = this.id === 'wsBulkDo' ? String($('#wsBulkPick').val() || '') : '';
+            if (this.id === 'wsBulkDo' && !v) return;
+            $('#wsLedRows .wsTick:checked').each(function () { const k = $(this).closest('tr').data('key');
+                if (v) { const [l, sb] = v.split('||'); WS_ALLOC[k] = {l: l, s: sb || 'N/A'}; } else delete WS_ALLOC[k]; });
+            wsAllocSave();
+        });
+        const sug = rows.filter(x => x.source === 'suggested' && !x.error);
+        $('#wsLedHint').html(sug.length ? 'Not chosen yet - the Focus ledgers suggest <b>' + esc(sug[0].ledger + ' / ' + (sug[0].sub || 'N/A')) + '</b> for ' + esc(sug[0].type) + '. <a href="#" id="wsUseSug">Use it</a>' : '');
+        $('#wsUseSug').on('click', function () { const v = sug[0].ledger + '||' + (sug[0].sub || 'N/A'); if (!$('#wsLedPick option').filter((i, o) => o.value === v).length) $('#wsLedPick').append(`<option value="${esc(v)}">${esc(v.replace('||', ' / '))}</option>`); $('#wsLedPick').val(v).trigger('change'); return false; });
         const checks = r.check || [], fails = checks.filter(x => x.result !== 'Pass');
         const ready = !fails.length && !(s.errors || []).length && s.balanced !== false;
         const line = (l, v, b) => `<div class="d-flex justify-content-between ${b ? 'fw-semibold border-top pt-1 mt-1' : ''}"><span class="text-muted">${esc(l)}</span><span>₹${fmt(v || 0)}</span></div>`;
@@ -494,6 +540,7 @@ $(function () {
         if ((d.claim_overlaps || []).length) warn.push('Also in the employee\'s own expense claim: ' + d.claim_overlaps.map(o => o.type + ' ' + o.date + ' ₹' + fmt(o.amount)).join('; '));
         if (d.gstin_ok === false) warn.push('Vendor GSTIN ' + (c.vendor_gstin || '') + ' is not a valid GSTIN');
         if (s.requested_pax && s.requested_pax !== (s.employees || 0) + (s.guests || 0)) warn.push('Requested pax ' + s.requested_pax + ' differs from the ' + ((s.employees || 0) + (s.guests || 0)) + ' on this bill');
+        if (rows.some(x => x.source === 'suggested')) warn.push('Expense ledger not chosen by Finance - the Focus ledgers\' suggestion is used (Accounting Details tab)');
         (d.pending || []).forEach(p => docs.push(p));
         const grp = (t, cls, arr) => arr.length ? `<details ${cls === 'bad' ? 'open' : ''} class="mb-1"><summary><span class="btc-ws-chip btc-ws-chip--${cls}">${t} ${arr.length}</span></summary><ul class="mb-1 mt-1">${arr.map(a => '<li>' + esc(a) + '</li>').join('')}</ul></details>` : '';
         $('#wsValid').removeClass('text-muted').html(grp('Blocking', 'bad', block) + grp('Warnings to review', 'warn', warn) + grp('Pending documents', 'warn', docs) + grp('Passed', 'ok', pass) || '<span class="text-muted">Nothing to show.</span>');
@@ -562,6 +609,7 @@ $(function () {
                 <p class="btc-label">History</p>${logs}`;
             // point 96 part B (15 Dec 2026): the Punch Screen workspace when the bill is to be punched by Finance
             WS_MODE = SHOW_FLOW && c.status === 'bill_submitted' && (d.actions || []).includes('confirm_extraction');
+            WS_ENT = Number(c.company_id) === 11 ? 'VVNR' : 'VNR'; WS_LEDOPT = d.ledger_options || {}; WS_ALLOC = Object.assign({}, (d.punch || {}).alloc || {});
             $('#btcCaseModal .modal-dialog').toggleClass('modal-fullscreen btc-ws-dialog', WS_MODE);
             if (WS_MODE) {
                 const others = d.actions.filter(a => !['save_extraction', 'confirm_extraction'].includes(a));
@@ -679,6 +727,8 @@ $(function () {
                 $('#btcWsBoot').trigger('click');
                 $('#btcDo').closest('.col-12').addClass('d-none');
                 wsViewerBind(d);
+                $('#wsLedPick').on('change', function () { const [l, sb] = String($(this).val() || '').split('||'); $('#wsLedS').val(l ? (sb || 'N/A') : ''); $('#wsLedL').val(l || '').trigger('change'); });
+                if ($.fn.select2) $('#wsLedPick').select2({dropdownParent: $('#btcCaseModal'), width: '100%'});
                 // Save punch / Focus Export: the same form and checks as before
                 $('#btcCaseBody [data-ws]').on('click', function () {
                     $('#btcActForm input[name=action]').val($(this).data('ws'));

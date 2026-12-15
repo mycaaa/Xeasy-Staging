@@ -540,6 +540,9 @@ class BtcController extends Controller
                 'from' => config("btc.statuses.{$l->from_status}", $l->from_status), 'to' => config("btc.statuses.{$l->to_status}", $l->to_status), 'remark' => $l->remark]),
             'default_ledger' => config("btc.focus.expense_ledgers.{$c->category}"),
             'focus_pax' => \App\Services\Btc\BtcFocusExport::pax($c),   // BTC-FOCUS-02
+            // point 96 section 20: the ledger / sub-ledger pairs Finance chooses from (Focus ledgers, BTC Settings)
+            'ledger_options' => in_array('confirm_extraction', BtcWorkflow::allowed($c, $user), true) || in_array('focus_entry', BtcWorkflow::allowed($c, $user), true)
+                ? ['VNR' => \App\Services\Btc\FocusLedgers::options('VNR'), 'VVNR' => \App\Services\Btc\FocusLedgers::options('VVNR')] : null,
             'advance' => $c->advanceFigures(), 'pending_with' => $c->pendingWith(), 'stages' => $c->stageSummary(),
             // 8 Dec 2026 (point 82): travellers with their department from the employee master, as in the manager's review
             'persons' => (function () use ($c) { try { return $this->reviewData($c)['persons']; } catch (\Throwable $e) { return []; } })(),
@@ -707,6 +710,10 @@ class BtcController extends Controller
             // point 96 part B (15 Dec 2026): the punch workspace sends the employees as pax[] (Employee Master picker)
             $paxIn = $request->has('pax') ? ['pax_codes' => implode(',', array_filter(array_map('strval', (array) $request->input('pax', []))))] : $request->only('pax_codes');
             BtcWorkflow::applyPax($copy, $paxIn);
+            // point 96 section 20: the ledger choices and narration inputs as on the screen (nothing saved)
+            if (is_array($request->input('punch')) && \App\Services\Btc\PunchForm::def($copy)) {
+                \App\Services\Btc\PunchForm::take($copy, $request->input('punch'));
+            }
         } catch (\RuntimeException $e) {
             return response()->json(['success' => false, 'message' => $e->getMessage()], 422);
         }
@@ -723,7 +730,7 @@ class BtcController extends Controller
         $fetched = [];
         foreach (\App\Services\Btc\BtcFocusExport::pax($copy) as $code => $name) {
             $m = $fx->employee((string) $code);
-            $fetched[] = $m ? ['Employee' => $m['code'].' '.$m['name'], 'Account' => \App\Services\Btc\BtcFocusExport::employeeAccount($m['code']), 'Entity' => $m['entity'],
+            $fetched[] = $m ? ['Employee' => $m['code'].' '.$m['name'], 'Account' => \App\Services\Btc\BtcFocusExport::employeeAccount($m['code'], $m['entity']), 'Entity' => $m['entity'],
                 'Department' => $m['department'], 'Sub department' => $m['sub_department'], 'Business unit' => $m['business_unit'], 'Region' => $m['region'],
                 'Zone' => $m['zone'], 'Function' => $m['function'], 'Vertical' => $m['vertical'], 'Location' => $m['location'], 'State' => $m['state']]
                 : ['Employee' => $code.' '.$name.' - not in the employee master'];
@@ -732,7 +739,7 @@ class BtcController extends Controller
             $fetched[] = ['Employee' => 'Guest: '.$g, 'Account' => 'expense ledger (no Employee BTC, no employee JV)'];
         }
         $first = $fetched ? $fx->employee((string) array_key_first(\App\Services\Btc\BtcFocusExport::pax($copy))) : null;
-        [$lc, $sc, $lerr] = \App\Services\Btc\BtcFocusExport::ledger($copy, $first['entity'] ?? 'VNR');
+        [$lc, $sc, $lerr] = \App\Services\Btc\BtcFocusExport::chosenLedger($copy, ['line' => '', 'kind' => '', 'code' => '', 'type' => \App\Services\Btc\BtcFocusExport::expenseType($copy)], $first['entity'] ?? 'VNR');
         [$narr] = \App\Services\Btc\BtcFocusExport::narration($copy, \App\Services\Btc\BtcFocusExport::pax($copy), \App\Services\Btc\BtcFocusExport::vendorState($copy) ?: (string) ($first['state_name'] ?? ''));
 
         return response()->json(['success' => true,
@@ -772,7 +779,17 @@ class BtcController extends Controller
             $people[$k]['amount'] = round($people[$k]['amount'] + (float) $e['amount'], 2);
         }
 
-        return ['gross' => $gross, 'employee_alloc' => $emp, 'direct_alloc' => $guest, 'tds' => $tds, 'advance_adjusted' => $adv,
+        // point 96 section 20: each allocation row with its entity and the ledger / sub-ledger it is booked to
+        $rows = array_map(function ($e) use ($c, $fx) {
+            $ent = $fx->entityOf($c, $e);
+            [$l, $s, $lerr, $src] = \App\Services\Btc\BtcFocusExport::chosenLedger($c, $e, $ent);
+
+            return ['key' => \App\Services\Btc\BtcFocusExport::allocKey($e), 'kind' => $e['kind'], 'code' => $e['code'], 'name' => $e['name'], 'line' => $e['line'],
+                'type' => $e['type'], 'amount' => (float) $e['amount'], 'entity' => $ent, 'ledger' => $l, 'sub' => $s, 'source' => $src, 'error' => $lerr,
+                'account' => $e['kind'] === 'employee' ? \App\Services\Btc\BtcFocusExport::employeeAccount($e['code'], $ent) : null];
+        }, $entries);
+
+        return ['rows' => $rows, 'gross' => $gross, 'employee_alloc' => $emp, 'direct_alloc' => $guest, 'tds' => $tds, 'advance_adjusted' => $adv,
             'net_payable' => round($gross - $tds - $adv, 2), 'employees' => count($who['employees']), 'guests' => count($who['guests']),
             'requested_pax' => (int) ($c->pax_count ?? 0), 'people' => array_values($people), 'errors' => array_values(array_unique($err)),
             'balanced' => abs($emp + $guest - $gross) < 0.01];

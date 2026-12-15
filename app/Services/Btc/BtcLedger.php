@@ -121,11 +121,9 @@ class BtcLedger
         if ((float) $c->tds_amount > 0) {
             $line($f['tds_ledger'], $c->tds_section, 0, (float) $c->tds_amount);
         }
-        // 2. expense against Employee-BTC (GST input separately)
-        $line($c->expense_ledger ?: config("btc.focus.expense_ledgers.{$c->category}"), $c->department_name, $bill - (float) $c->gst_amount, 0);
-        if ((float) $c->gst_amount > 0) {
-            $line($f['gst_input_ledger'], $c->vendor_gstin, (float) $c->gst_amount, 0);
-        }
+        // 2. expense against Employee-BTC - point 96 section 26 (15 Dec 2026): no GST input credit on BTC, the GST stays
+        // in the expense (no separate GST input line)
+        $line($c->expense_ledger ?: config("btc.focus.expense_ledgers.{$c->category}"), $c->department_name, $bill, 0);
         $line($emp, $c->emp_code.' '.$c->emp_name, 0, $bill);
         // 3. advance already paid set off against the vendor
         if ((float) $c->advance_adjusted > 0) {

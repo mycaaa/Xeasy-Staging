@@ -161,7 +161,9 @@ class PunchForm
         return ['title' => $def['title'], 'form' => self::key($c), 'fields' => $def['fields'], 'values' => $vals, 'tables' => $tables,
             'table_defs' => (array) ($def['tables'] ?? []), 'manual' => (array) ($def['manual'] ?? []), 'numbers' => (array) config('btc.punch_numbers'),
             'saved' => is_array($saved), 'mode' => (string) ($saved['_mode'] ?? config('btc.narration_mode.'.$c->category, 'exp.')),
-            'narration_remark' => (string) ($saved['_narration_remark'] ?? '')];
+            'narration_remark' => (string) ($saved['_narration_remark'] ?? ''),
+            // point 96 section 20: Finance's expense ledger / sub-ledger for the bill and per allocation row
+            'ledger' => (string) ($saved['_ledger'] ?? ''), 'sub' => (string) ($saved['_sub'] ?? ''), 'alloc' => (object) ((array) ($saved['_alloc'] ?? []))];
     }
 
     private static function num($v): float
@@ -272,6 +274,27 @@ class PunchForm
             } elseif (($old = self::saved($c)) && isset($old[$k])) {
                 $store[$k] = $old[$k];
             }
+        }
+        // point 96 section 20 (15 Dec 2026): Finance's expense ledger and sub-ledger (from the Focus ledgers) for the bill,
+        // and per allocation row where a row is booked differently ("_alloc": {row key: {l, s}})
+        $old = self::saved($c) ?: [];
+        foreach (['_ledger', '_sub'] as $k) {
+            $store[$k] = array_key_exists($k, $in) ? mb_substr(trim((string) $in[$k]), 0, 60) : (string) ($old[$k] ?? '');
+        }
+        if (array_key_exists('_alloc', $in)) {
+            $a = is_array($in['_alloc']) ? $in['_alloc'] : (json_decode((string) $in['_alloc'], true) ?: []);
+            $store['_alloc'] = [];
+            foreach (array_slice((array) $a, 0, 300, true) as $key => $v) {
+                $l = mb_substr(trim((string) ($v['l'] ?? '')), 0, 60);
+                if (preg_match('/^[0-9a-f]{12}$/', (string) $key) && $l !== '') {
+                    $store['_alloc'][$key] = ['l' => $l, 's' => mb_substr(trim((string) ($v['s'] ?? '')), 0, 60) ?: 'N/A'];
+                }
+            }
+        } elseif (isset($old['_alloc'])) {
+            $store['_alloc'] = $old['_alloc'];
+        }
+        if ($store['_ledger'] !== '' && ! FocusLedgers::pairFor('VNR', $store['_ledger'], $store['_sub']) && ! FocusLedgers::pairFor('VVNR', $store['_ledger'], $store['_sub'])) {
+            throw new RuntimeException('The expense ledger '.$store['_ledger'].' / sub ledger '.($store['_sub'] ?: 'N/A').' is not in the Focus ledgers (BTC Settings).');
         }
         $c->punch_json = json_encode($store, JSON_UNESCAPED_UNICODE);
 

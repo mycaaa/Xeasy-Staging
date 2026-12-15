@@ -106,6 +106,62 @@ class FocusLedgers
         return [$ledger, $sub !== '' ? $sub : 'N/A', null];
     }
 
+    /**
+     * Point 96 section 20 (15 Dec 2026): the ledger / sub-ledger pairs of the Focus ledgers (BTC Settings) for an entity,
+     * for Finance to choose from - ledger name and code, sub-ledger name and code. A row without VVNR codes uses the
+     * VNR codes (as lookup()).
+     *
+     * @return list<array{l:string, ln:string, s:string, sn:string}>
+     */
+    public static function options(string $entity): array
+    {
+        $out = [];
+        foreach (self::load()['rows'] as $r) {
+            $p = $entity === 'VVNR' && trim((string) ($r['vvnr_ledger'] ?? '')) !== '' ? 'vvnr' : 'vnr';
+            $l = trim((string) ($r[$p.'_ledger'] ?? ''));
+            if ($l === '') {
+                continue;
+            }
+            $s = trim((string) ($r[$p.'_sub'] ?? '')) ?: 'N/A';
+            $k = mb_strtoupper($l.'|'.$s);
+            if (! isset($out[$k])) {
+                $out[$k] = ['l' => $l, 'ln' => trim((string) ($r['ledger_head'] ?? '')), 's' => $s, 'sn' => trim((string) ($r['sub_ledger'] ?? '')) ?: ($s === 'N/A' ? 'N/A' : '')];
+            }
+        }
+        $out = array_values($out);
+        usort($out, fn ($a, $b) => [$a['ln'] ?: $a['l'], $a['sn']] <=> [$b['ln'] ?: $b['l'], $b['sn']]);
+
+        return $out;
+    }
+
+    /**
+     * The pair as it is for the entity: itself when the entity has it; else, when it is the other entity's pair of a
+     * row, that row's pair for this entity (VNR INDIRECT-TRA-25 / SLC-0273 -> VVNR INDIRECT-TRA-26 / SLC-0282); else null.
+     */
+    public static function pairFor(string $entity, string $ledger, string $sub): ?array
+    {
+        $ledger = trim($ledger);
+        $sub = trim($sub) ?: 'N/A';
+        $same = fn ($a, $b) => mb_strtoupper(trim((string) $a)) === mb_strtoupper(trim((string) $b));
+        foreach (self::options($entity) as $o) {
+            if ($same($o['l'], $ledger) && $same($o['s'], $sub)) {
+                return [$o['l'], $o['s']];
+            }
+        }
+        $mine = $entity === 'VVNR' ? 'vvnr' : 'vnr';
+        $other = $mine === 'vvnr' ? 'vnr' : 'vvnr';
+        foreach (self::load()['rows'] as $r) {
+            if ($same($r[$other.'_ledger'] ?? '', $ledger) && $same(trim((string) ($r[$other.'_sub'] ?? '')) ?: 'N/A', $sub)) {
+                $p = $mine === 'vvnr' && trim((string) ($r['vvnr_ledger'] ?? '')) === '' ? 'vnr' : $mine;
+                if (trim((string) ($r[$p.'_ledger'] ?? '')) !== '') {
+                    return [trim((string) $r[$p.'_ledger']), trim((string) ($r[$p.'_sub'] ?? '')) ?: 'N/A'];
+                }
+            }
+        }
+
+        return null;
+    }
+
     /** Focus code of an Activity Head (OSA / PSA ...); the text itself when it is already a code or not listed. */
     public static function headCode(?string $head): ?string
     {
