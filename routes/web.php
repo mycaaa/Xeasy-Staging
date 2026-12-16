@@ -20,6 +20,10 @@ Route::post('logout', [AuthController::class, 'logout'])->name('logout');
 Route::view('privacy', 'legal.privacy-notice')->name('privacy.notice');
 
 // BTC-V2 (19 Nov 2026): the vendor boarding-pass portal links are removed (sheet item 24)
+// Point 97 (16 Dec 2026): a Finance-made boarding-pass upload link (no login; random token, only its hash stored,
+// expiry date, can be switched off). It only adds files to the reconciliation inbox - it shows nothing back.
+Route::get('bp/{token}', [\App\Http\Controllers\admin\BtcBoardingController::class, 'linkForm'])->where('token', '[a-f0-9]{40}')->middleware('throttle:30,1')->name('bp.link');
+Route::post('bp/{token}', [\App\Http\Controllers\admin\BtcBoardingController::class, 'linkUpload'])->where('token', '[a-f0-9]{40}')->middleware('throttle:10,1')->name('bp.link.upload');
 
 // BTC-READER-01 (18 Nov 2026): 15-minute signed link the invoice-reading service fetches a stored BTC invoice from (no login)
 Route::get('btc/reader-file/{t}/{n}', [\App\Http\Controllers\admin\BtcReaderController::class, 'signedFile'])->where('t', '[A-Za-z0-9_-]+')->where('n', 'invoice\.(pdf|jpg|png|webp|heic)')->middleware(['throttle:60,1'])->name('btc.reader.file');   // BTC-READER-03: the token (encrypted path + expiry) is the credential

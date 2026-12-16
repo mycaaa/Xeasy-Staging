@@ -952,6 +952,17 @@ class BtcController extends Controller
             \App\Models\BtcCaseLog::create(['btc_case_id' => $c->id, 'action' => 'boarding_pass', 'from_status' => $c->status, 'to_status' => $c->status,
                 'remark' => $first ? 'Boarding pass uploaded' : 'Another boarding pass file added', 'user_id' => $user->id, 'user_name' => mb_substr((string) $user->name, 0, 150)]);
         });
+        // point 97 (16 Dec 2026): the same file into the Boarding Pass Reconciliation inbox, for Finance to verify
+        // against the booking (the upload alone does not release the Employee JV)
+        if (\App\Services\Btc\BtcBoarding::ready()) {
+            try {
+                $desk = collect(['btc.dms', 'btc.finance', 'btc.admin'])->contains(fn ($p) => $user->can($p));
+                \App\Services\Btc\BtcBoarding::ingest((int) $c->company_id, (string) Storage::disk('local')->get($path), $f->getClientOriginalName(), $desk ? 'finance' : 'employee',
+                    ['case_id' => $c->id, 'pnr' => $c->pnr, 'name' => $c->emp_name, 'date' => optional($c->travel_date)->toDateString(), 'user_id' => $user->id, 'ref' => 'case file '.$c->case_no]);
+            } catch (\Throwable $e) {
+                report($e);
+            }
+        }
 
         return back()->with('success', "Boarding pass saved for {$c->case_no}.");
     }

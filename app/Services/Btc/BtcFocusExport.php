@@ -73,8 +73,12 @@ class BtcFocusExport
             'amount' => $ai === false ? 0 : round(array_sum(array_map(fn ($r) => (float) ($r[$ai] ?? 0), $rows)), 2),
             'case_ids' => json_encode($cases->pluck('id')->all()), 'docs' => json_encode($di === false ? [] : array_values(array_unique(array_filter(array_map(fn ($r) => (string) ($r[$di] ?? ''), $rows))))),
             'redownload' => $redownload, 'created_by' => $u->id ?? null, 'created_by_name' => $u->name ?? 'system', 'created_at' => now(), 'updated_at' => now()]);
+        $ejvDocs = array_search('LEDGER', $cols, true) !== false || $kind === 'day' || $kind === 'ejv';
         foreach ($cases as $c) {
             $upd = ['focus_batch_id' => $id];
+            if ($ejvDocs && $c->focus_ejv_doc && Schema::hasColumn('btc_cases', 'ejv_status') && ! in_array($c->ejv_status, ['posted'], true)) {
+                $upd += ['ejv_status' => 'exported', 'ejv_status_at' => now()];   // point 97: the Employee JV is in the file too
+            }
             if (! in_array($c->focus_status, ['posted', 'reversed'], true)) {
                 $upd += ['focus_status' => 'exported', 'focus_status_at' => now(), 'focus_status_by' => $u->name ?? 'system'];
             }
@@ -741,11 +745,33 @@ class BtcFocusExport
      * wait for payment approval and Treasury's export); none for a guest's share; each line keeps its own expense
      * ledger (by the employee's entity VNR / VVNR and the line's expense type, from the Focus ledgers in BTC Settings).
      */
+    /**
+     * Point 97 (16 Dec 2026): an air ticket's Employee JV (Travel expense Dr / Employee BTC Cr) waits until Finance
+     * verifies the boarding pass on Boarding Pass Reconciliation. The vendor JV and the payment do not wait. A bill whose
+     * Employee JV already has its DocNo, or whose boarding pass was waived, is not held.
+     */
+    public static function ejvHeld(BtcCase $c): bool
+    {
+        if (! Schema::hasColumn('btc_cases', 'bp_verified_at') || ! $c->boarding_pass_required || $c->focus_ejv_doc || $c->bp_verified_at) {
+            return false;
+        }
+
+        return ! in_array('boarding_pass', array_filter(explode(',', (string) ($c->doc_waived_kinds ?? ''))), true);
+    }
+
     public function employeeJv($cases, bool $assign): array
     {
         $rows = [];
         $check = [];
         foreach ($cases as $c) {
+            if (self::ejvHeld($c)) {   // point 97: shown as held, not as a problem
+                $check[] = ['type' => 'EJV', 'case' => $c->case_no, 'result' => 'Held', 'problems' => 'Employee JV on hold until the boarding pass is verified (Boarding Pass Reconciliation)',
+                    'employee' => '', 'entity' => '', 'vendor' => (string) $c->vendor_name, 'ledger' => '', 'sub' => '', 'dims' => '', 'amount' => (float) $c->bill_amount];
+                if ($assign && $c->exists && ($c->ejv_status ?? null) !== 'held') {
+                    BtcCase::whereKey($c->id)->update(['ejv_status' => 'held', 'ejv_status_at' => now()]);
+                }
+                continue;
+            }
             $pax = self::pax($c);
             $err = $this->validate($c, $pax);
             [$entries, $eerr] = $this->entries($c);
@@ -789,7 +815,8 @@ class BtcFocusExport
             if ($assign && ! $c->focus_ejv_doc) {
                 $c->focus_ejv_doc = $doc;
                 if ($c->exists) {
-                    BtcCase::whereKey($c->id)->update(['focus_ejv_doc' => $doc, 'focus_ejv_at' => now()]);
+                    BtcCase::whereKey($c->id)->update(['focus_ejv_doc' => $doc, 'focus_ejv_at' => now()]
+                        + (Schema::hasColumn('btc_cases', 'ejv_status') ? ['ejv_status' => 'generated', 'ejv_status_at' => now()] : []));
                 }
                 $this->log($c, 'Focus Employee JV '.$doc.' exported ('.count($plan).' row'.(count($plan) > 1 ? 's' : '').')');
             }

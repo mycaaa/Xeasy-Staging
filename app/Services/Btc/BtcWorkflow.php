@@ -1263,7 +1263,7 @@ class BtcWorkflow
         // BTC-JV-34 (27 Nov 2026, testing point 34): the employee JV (expense booking) is made here too, with the vendor
         // JV - it no longer waits for Treasury; a guest-only bill has none
         $chk = array_merge($fx->vendorJv(collect([$c]), false)['check'], $fx->employeeJv(collect([$c]), false)['check']);
-        $bad = collect($chk)->where('result', '!=', 'Pass')->pluck('problems')->filter()->unique()->implode('; ');
+        $bad = collect($chk)->whereNotIn('result', ['Pass', 'Held'])->pluck('problems')->filter()->unique()->implode('; ');   // point 97: a held Employee JV does not stop the vendor JV
         if ($bad !== '') {
             throw new RuntimeException('Not exported - for Finance to set up: '.$bad.'.');
         }

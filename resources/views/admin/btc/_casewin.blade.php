@@ -541,14 +541,14 @@ $(function () {
         const sug = rows.filter(x => x.source === 'suggested' && !x.error);
         $('#wsLedHint').html(sug.length ? 'Not chosen yet - the Focus ledgers suggest <b>' + esc(sug[0].ledger + ' / ' + (sug[0].sub || 'N/A')) + '</b> for ' + esc(sug[0].type) + '. <a href="#" id="wsUseSug">Use it</a>' : '');
         $('#wsUseSug').on('click', function () { const v = sug[0].ledger + '||' + (sug[0].sub || 'N/A'); if (!$('#wsLedPick option').filter((i, o) => o.value === v).length) $('#wsLedPick').append(`<option value="${esc(v)}">${esc(v.replace('||', ' / '))}</option>`); $('#wsLedPick').val(v).trigger('change'); return false; });
-        const checks = r.check || [], fails = checks.filter(x => x.result !== 'Pass');
+        const checks = r.check || [], fails = checks.filter(x => !['Pass', 'Held'].includes(x.result));
         const ready = !fails.length && !(s.errors || []).length && s.balanced !== false;
         const line = (l, v, b) => `<div class="d-flex justify-content-between ${b ? 'fw-semibold border-top pt-1 mt-1' : ''}"><span class="text-muted">${esc(l)}</span><span>₹${fmt(v || 0)}</span></div>`;
         $('#wsAccSum').removeClass('text-muted').html(`<div style="max-width:420px">${line('Gross invoice amount', s.gross)}${line('Employee allocation (Employee BTC)', s.employee_alloc)}${line('Direct expense allocation (guests)', s.direct_alloc)}${line('TDS', s.tds)}${line('Advance adjusted', s.advance_adjusted)}${line('Final net payable', s.net_payable, true)}</div>
             <div class="mt-2"><span class="btc-ws-chip btc-ws-chip--${ready ? 'ok' : 'bad'}">${ready ? 'Ready for Focus Export' : 'Not ready - see E'}</span> <a href="#" class="small ms-2" onclick="$('[data-bs-target=\\'#wsTabAcc\\']').trigger('click');return false;">Accounting details</a></div>`);
         // E: passed / warnings / blocking / pending documents - each once
         const pass = [], warn = [], block = [], docs = [];
-        checks.forEach(x => (x.result === 'Pass' ? pass : block).push((x.type === 'JV' ? 'Vendor JV' : 'Employee JV') + (x.result === 'Pass' ? ' complete' : ': ' + (x.problems || x.result))));
+        checks.forEach(x => (x.result === 'Pass' ? pass : (x.result === 'Held' ? warn : block)).push((x.type === 'JV' ? 'Vendor JV' : 'Employee JV') + (x.result === 'Pass' ? ' complete' : ': ' + (x.problems || x.result))));
         (s.errors || []).forEach(e => block.push(e));
         if (r.ledger_error) block.push(r.ledger_error);
         if (s.balanced === false) block.push('The allocation does not add up to the invoice amount.'); else if (s.gross) pass.push('Allocation adds up to the invoice amount');

@@ -1253,6 +1253,25 @@ Route::prefix('btc')->name('btc.')->group(function () {
     // BTC-FOCUS-01 / BTC-MATRIX-01 (20 Nov 2026, tracker items 7, 8, 9)
     Route::get('/focus/history', [\App\Http\Controllers\admin\BtcV2Controller::class, 'focusBatches'])->name('focus.history');   // point 96 section 24
     Route::post('/focus/status', [\App\Http\Controllers\admin\BtcV2Controller::class, 'focusStatus'])->middleware('throttle:30,1')->name('focus.status');
+    // point 97 / Sheet13 (16 Dec 2026): Boarding Pass Reconciliation
+    Route::middleware('auth')->prefix('boarding-recon')->name('bp.')->controller(\App\Http\Controllers\admin\BtcBoardingController::class)->group(function () {
+        Route::get('/', 'index')->name('index');
+        Route::get('/file/{id}', 'file')->whereNumber('id')->name('file');
+        Route::post('/upload', 'upload')->middleware('throttle:20,1')->name('upload');
+        Route::post('/read', 'readNow')->middleware('throttle:10,1')->name('read');
+        Route::post('/{id}/correct', 'correct')->whereNumber('id')->name('correct');
+        Route::post('/confirm', 'confirm')->middleware('throttle:30,1')->name('confirm');
+        Route::post('/reject', 'reject')->name('reject');
+        Route::post('/case/{id}/release', 'release')->whereNumber('id')->name('release');
+        Route::post('/ejv-status', 'ejvStatus')->name('ejv');
+        Route::post('/links', 'linkCreate')->name('link.create');
+        Route::post('/links/{id}/off', 'linkOff')->whereNumber('id')->name('link.off');
+        Route::get('/gmail/connect', 'gmailConnect')->name('gmail.connect');
+        Route::get('/gmail/callback', 'gmailCallback')->name('gmail.callback');
+        Route::post('/gmail/sync', 'gmailSync')->middleware('throttle:10,1')->name('gmail.sync');
+        Route::post('/gmail/disconnect', 'gmailDisconnect')->name('gmail.disconnect');
+        Route::get('/export/{kind}', 'export')->whereIn('kind', ['pending', 'recon', 'ejv'])->middleware('throttle:20,1')->name('export');
+    });
     Route::get('/treasury/focus/{kind}', [\App\Http\Controllers\admin\BtcV2Controller::class, 'focusFile'])->whereIn('kind', ['jv', 'ejv', 'bank'])->middleware('throttle:20,1')->name('treasury.focus');
     Route::post('/treasury/matrix', [\App\Http\Controllers\admin\BtcV2Controller::class, 'matrixSend'])->middleware('throttle:6,1')->name('treasury.matrix');
     Route::post('/invoice-reader/read', [\App\Http\Controllers\admin\BtcReaderController::class, 'read'])->middleware('throttle:30,1')->name('reader.read');

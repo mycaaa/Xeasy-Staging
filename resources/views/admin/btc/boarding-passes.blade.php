@@ -12,6 +12,7 @@
                 <button type="button" class="btn btn-sm btn-primary" data-bs-toggle="modal" data-bs-target="#bpUploadModal"><i class="ri-upload-2-line me-1"></i>Upload boarding pass</button>
                 {{-- BP-LINK-01 (11 Dec 2026, point 97 G): Air travel BTC cases only (it opened My Requests, the employee's own page) --}}
                 <a href="{{ route('btc.register', ['category' => 'air']) }}" class="btn btn-sm btn-outline-secondary">Air travel BTC cases</a>
+                @if ($desk)<a href="{{ route('btc.bp.index') }}" class="btn btn-sm btn-primary">Boarding Pass Reconciliation</a>@endif{{-- point 97 (16 Dec 2026) --}}
                 @if ($desk)
                     <a href="{{ route('btc.export.boarding') }}" class="btn btn-sm btn-outline-success"><i class="ri-file-excel-2-line me-1"></i>Pending list (Excel)</a>
                 @endif

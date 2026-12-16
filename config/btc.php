@@ -440,6 +440,14 @@ return [
         ],
     ],
 
+    // ---- point 97 (16 Dec 2026): boarding-pass Gmail mailbox (Google OAuth, read-only; no password in the app) --------
+    'gmail' => [
+        'client_id' => env('GOOGLE_BP_CLIENT_ID', ''),
+        'client_secret' => env('GOOGLE_BP_CLIENT_SECRET', ''),
+        'mailbox' => env('BTC_BP_MAILBOX', 'vspl.boardingpasses@gmail.com'),
+        'auto_sync_minutes' => (int) env('BTC_BP_AUTO_SYNC_MINUTES', 15),   // opening the workspace syncs when the last sync is older
+    ],
+
     // ---- point 111 part B (16 Dec 2026): BTC Treasury as the employee payment Treasury -------------------------------------
     // Verify Payments uses the same bank verification service as the employee payments (read from the same .env keys)
     'treasury' => [
