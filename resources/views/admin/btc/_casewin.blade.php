@@ -560,6 +560,9 @@ $(function () {
         if (s.requested_pax && s.requested_pax !== (s.employees || 0) + (s.guests || 0)) warn.push('Requested pax ' + s.requested_pax + ' differs from the ' + ((s.employees || 0) + (s.guests || 0)) + ' on this bill');
         if (rows.some(x => x.source === 'suggested')) warn.push('Expense ledger not chosen by Finance - the Focus ledgers\' suggestion is used (Accounting Details tab)');
         (d.pending || []).forEach(p => docs.push(p));
+        // each problem once (the vendor JV, the employee JV and the summary can report the same one)
+        const once = a => { const seen = new Set(); return a.filter(x => { const k = String(x).replace(/^(Vendor|Employee) JV: /, '').trim().toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; }); };
+        block.splice(0, block.length, ...once(block)); warn.splice(0, warn.length, ...once(warn));
         const grp = (t, cls, arr) => arr.length ? `<details ${cls === 'bad' ? 'open' : ''} class="mb-1"><summary><span class="btc-ws-chip btc-ws-chip--${cls}">${t} ${arr.length}</span></summary><ul class="mb-1 mt-1">${arr.map(a => '<li>' + esc(a) + '</li>').join('')}</ul></details>` : '';
         $('#wsValid').removeClass('text-muted').html(grp('Blocking', 'bad', block) + grp('Warnings to review', 'warn', warn) + grp('Pending documents', 'warn', docs) + grp('Passed', 'ok', pass) || '<span class="text-muted">Nothing to show.</span>');
     }

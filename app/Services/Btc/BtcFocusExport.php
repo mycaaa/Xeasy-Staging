@@ -550,6 +550,13 @@ class BtcFocusExport
             }
         }
         $sum = round(array_sum(array_column($lines, 'amount')), 2);
+        // 16 Dec 2026 (seen on BTC/26/00038: lines 6,600.01, bill 6,600.00): lines over the bill by up to Rs 1 are the
+        // invoice's own rounding - the largest line gives up the difference, so the JV balances to the bill total
+        if ($lines && $sum - $total > 0.009 && $sum - $total <= 1.0) {
+            $big = array_keys(array_column($lines, 'amount'), max(array_column($lines, 'amount')))[0];
+            $lines[$big]['amount'] = round($lines[$big]['amount'] - ($sum - $total), 2);
+            $sum = $total;
+        }
         if ($lines && $sum - $total > 0.009) {
             $err[] = 'the punched lines add up to Rs '.number_format($sum, 2).', more than the bill total Rs '.number_format($total, 2);
         }
