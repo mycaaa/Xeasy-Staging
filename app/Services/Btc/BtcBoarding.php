@@ -531,8 +531,8 @@ class BtcBoarding
         }
         // a match resting on typed / booking details and not on the boarding pass is never exact or probable: Finance
         // opens the file and checks (a wrong boarding pass uploaded on a booking must not look verified)
-        if ($hinted && in_array($st, ['exact', 'probable'], true)) {
-            $st = 'review';
+        if ($hinted && $cands) {
+            $st = in_array($st, ['exact', 'probable'], true) ? 'review' : $st;
             $reason = ($readOwn ? 'The '.implode(', ', $hinted).' could not be read from the boarding pass' : 'Nothing could be read from the boarding pass')
                 .' - matched on the typed / booking details only; open the file and check, or correct the details. '.$reason;
         }
