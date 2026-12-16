@@ -125,22 +125,69 @@ class ClaimantController extends Controller
 
         $rows = $query->orderBy('ec.ExpId', 'desc')->limit(1000)->get();
 
-        $formatted = $rows->map(function ($row) {
+        // 16 Dec 2026 (go-live): the bill fields hold only the file name (Img_549_161226131354_1.jpg); the link is the
+        // file in the claim bucket ({company folder}/{year}/{employee}/{file}, old folders searched too), checked for
+        // the whole list at once. Before, the bare file name was used as the link, so nothing opened.
+        $company = (int) session('company_id', 1);
+        $pathOf = fn ($name) => \App\Support\ClaimStorage::path((int) $year_id, (int) $userId, basename((string) $name), $company);
+        $names = [];
+        foreach ($rows as $r) {
+            foreach (['Img_1', 'Img_2', 'Img_3', 'pdf_1', 'pdf_2'] as $f) {
+                if (! empty($r->$f) && ! preg_match('#^https?://#i', (string) $r->$f)) {
+                    $names[] = $pathOf($r->$f);
+                }
+            }
+        }
+        try {
+            \App\Support\ClaimStorage::primeLocate($names);
+        } catch (\Throwable $e) {
+        }
+        $fileUrl = function ($name) use ($pathOf) {
+            $name = trim((string) $name);
+            if ($name === '') {
+                return '';
+            }
+            if (preg_match('#^https?://#i', $name)) {
+                return $name;
+            }
+            try {
+                $real = \App\Support\ClaimStorage::locate($pathOf($name));
+                if ($real === null) {
+                    return '';
+                }
+                $disk = \Illuminate\Support\Facades\Storage::disk('s3');
+                if (config('filesystems.disks.s3.driver') === 's3' && config('filesystems.disks.s3.private_bucket')) {
+                    return $disk->temporaryUrl($real, now()->addMinutes((int) config('filesystems.disks.s3.url_minutes', 60)));
+                }
+
+                return $disk->url($real);
+            } catch (\Throwable $e) {
+                return '';
+            }
+        };
+
+        $formatted = $rows->map(function ($row) use ($fileUrl) {
             $monthNames = ['', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
             // Images
             $images = '';
             foreach (['Img_1', 'Img_2', 'Img_3'] as $f) {
                 if (! empty($row->$f)) {
-                    $images .= '<a href="'.e($row->$f).'" target="_blank">'
-                             .'<img src="'.e($row->$f).'" style="height:32px;width:32px;object-fit:cover;border-radius:4px;border:1px solid #dee2e6;margin:1px;" '
+                    $u = $fileUrl($row->$f);
+                    $images .= $u === ''
+                        ? '<span class="badge bg-light text-muted border" title="'.e($row->$f).' - file not found in storage" style="font-size:10px;margin:1px;">missing</span>'
+                        : '<a href="'.e($u).'" target="_blank" rel="noopener" title="Open bill">'
+                             .'<img src="'.e($u).'" alt="Bill" style="height:32px;width:32px;object-fit:cover;border-radius:4px;border:1px solid #dee2e6;margin:1px;" '
                              .'onerror="this.style.display=\'none\'">'
                              .'</a>';
                 }
             }
             foreach (['pdf_1', 'pdf_2'] as $f) {
                 if (! empty($row->$f)) {
-                    $images .= '<a href="'.e($row->$f).'" target="_blank" class="badge bg-danger-subtle text-danger" style="font-size:10px;padding:4px 6px;margin:1px;">'
+                    $u = $fileUrl($row->$f);
+                    $images .= $u === ''
+                        ? '<span class="badge bg-light text-muted border" title="'.e($row->$f).' - file not found in storage" style="font-size:10px;margin:1px;">PDF missing</span>'
+                        : '<a href="'.e($u).'" target="_blank" rel="noopener" class="badge bg-danger-subtle text-danger" style="font-size:10px;padding:4px 6px;margin:1px;">'
                              .'<i class="ri-file-pdf-line"></i> PDF</a>';
                 }
             }
