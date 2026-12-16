@@ -234,13 +234,15 @@ class BtcBoarding
                 'ticket_no' => $pick(['ticketnumber', 'ticketno', 'eticket', 'eticketnumber', 'ticket']),
                 'airline' => $pick(['airline', 'airlinename', 'carrier', 'operatedby']),
                 'flight_no' => $pick(['flightnumber', 'flightno', 'flight', 'flightcode']),
-                'travel_date' => self::date($pick(['traveldate', 'flightdate', 'departuredate', 'journeydate', 'date', 'dateofjourney', 'departuretime'])),
-                'from' => $pick(['from', 'origin', 'departureairport', 'fromairport', 'departure', 'source', 'fromcity', 'departurecity']),
-                'to' => $pick(['to', 'destination', 'arrivalairport', 'toairport', 'arrival', 'tocity', 'arrivalcity'])];
+                'travel_date' => self::date($pick(['traveldate', 'flightdate', 'departuredate', 'journeydate', 'date', 'dateofjourney', 'departuretime', 'tripstartedon'])),
+                'from' => $pick(['from', 'origin', 'departureairport', 'fromairport', 'departure', 'source', 'fromcity', 'departurecity', 'journeyfrom']),
+                'to' => $pick(['to', 'destination', 'arrivalairport', 'toairport', 'arrival', 'tocity', 'arrivalcity', 'journeyupto', 'journeyto'])];
             if ($b = $pick(['barcode', 'bcbp', 'barcodedata', 'barcodetext', 'qrcode'])) {
                 $p = self::bcbp($b) + array_filter($p);
             }
-            if ($p['pnr'] || ($p['passenger_name'] && ($p['flight_no'] || $p['travel_date']))) {
+            // 16 Dec 2026: the boardingPass reader answers only Trip_Started_On / Trip_Ended_On / Journey From / Journey
+            // Upto - a date and a sector are kept too (they still show a pass for another day or route)
+            if ($p['pnr'] || ($p['passenger_name'] && ($p['flight_no'] || $p['travel_date'])) || ($p['travel_date'] && ($p['from'] || $p['to']))) {
                 $out[] = $p;
             }
         }
@@ -444,7 +446,7 @@ class BtcBoarding
         $name = (string) ($row->passenger_name ?: $row->hint_name);
         $date = $row->travel_date ?: $row->hint_date;
         // what the boarding pass itself says, as against details typed by the uploader or taken from the booking
-        $readOwn = ($row->pnr || $row->passenger_name) && $row->extract_status !== 'failed';
+        $readOwn = in_array($row->extract_status, ['read', 'partial', 'manual'], true);
         $hinted = [];
         foreach (['pnr' => 'PNR', 'passenger_name' => 'passenger', 'travel_date' => 'date'] as $col => $label) {
             if (! $row->$col && $row->{['pnr' => 'hint_pnr', 'passenger_name' => 'hint_name', 'travel_date' => 'hint_date'][$col]}) {
