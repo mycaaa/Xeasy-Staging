@@ -132,7 +132,21 @@ class LateOdometerController extends Controller
 
     public function index(Request $request)
     {
-        abort_unless(LateOdometer::ready(), 503, 'Run the database update first (late odometer uploads).');
+        if (! LateOdometer::ready()) {   // 16 Dec 2026: say why instead of a bare 503
+            $db = '';
+            try {
+                $db = (string) \Illuminate\Support\Facades\DB::connection(LateOdometer::home())->getDatabaseName();
+                \Illuminate\Support\Facades\DB::connection(LateOdometer::home())->getPdo();
+                $has = \Illuminate\Support\Facades\Schema::connection(LateOdometer::home())->hasTable('odo_late_uploads');
+                [$why, $fix] = ! $has ? ['The late odometer tables are not in the database yet.', 'Run Settings > DB setup.']
+                    : ['Late odometer handling is switched off (odo_late_settings is not active).', 'Switch it on in Odometer Policy & Approval Settings > defaults, or ask IT.'];
+            } catch (\Throwable $e) {
+                [$why, $fix] = ['The database could not be reached just now.', 'Try again in a minute; if it keeps happening, tell IT (database connection).'];
+            }
+
+            return response()->view('admin.odo_unavailable', ['title' => 'Late odometer uploads', 'why' => $why, 'fix' => $fix,
+                'company' => [1 => 'VNR', 3 => 'Nursery', 11 => 'VVNR'][(int) session('company_id', 1)] ?? 'company', 'db' => $db ?: LateOdometer::home()]);
+        }
         [$companyId, $conn, $yearId, $fyStart] = $this->ctx();
         $months = $this->months($fyStart);
         $month = (int) $request->input('month', 0);

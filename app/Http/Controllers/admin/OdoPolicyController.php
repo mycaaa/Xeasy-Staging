@@ -28,9 +28,43 @@ class OdoPolicyController extends Controller
         'bu_level' => 'Reporting manager, then BU head / GM',
     ];
 
+    // 16 Dec 2026 (testing point: 503 on this screen): the company the user is in, not a leftover 'expense_connection'
+    // from another screen (claim view / F&F switch it for one request and can leave it behind)
     private function conn(): string
     {
-        return (string) (session('expense_connection') ?: \App\Helpers\DatabaseSwitcher::getExpenseConnection((int) session('company_id', 1)));
+        return (string) \App\Helpers\DatabaseSwitcher::getExpenseConnection((int) session('company_id', 1));
+    }
+
+    /** Why the screen cannot open for this company: database not reachable, or the policy update not in that database. */
+    public static function whyNotReady(string $conn): ?array
+    {
+        try {
+            $db = (string) DB::connection($conn)->getDatabaseName();
+            DB::connection($conn)->getPdo();
+        } catch (\Throwable $e) {
+            return ['The '.$conn.' database could not be reached just now.', 'Try again in a minute; if it keeps happening, tell IT (database connection).', $conn];
+        }
+        $s = Schema::connection($conn);
+        if (! $s->hasTable('odo_backdate_settings')) {
+            return ['This company\'s expense database ('.$db.') has no odometer settings table.', 'Switch to the company that uses the odometer policy (VNR) from the top bar.', $db];
+        }
+        if (! $s->hasColumn('odo_backdate_settings', 'approval_required') || ! $s->hasTable('odo_policy_history')) {
+            $orig = ! str_starts_with(strtolower($db), 'xeasy');
+
+            return [$orig ? 'This company works on its original database ('.$db.'), which Xeasy does not change, so the odometer policy fields were not added there.'
+                : 'The odometer policy database update has not reached this company\'s database ('.$db.').',
+                $orig ? 'Switch to VNR from the top bar to see or change the policy.' : 'Run Settings > DB setup (update 0047).', $db];
+        }
+
+        return null;
+    }
+
+    private function unavailable(string $conn)
+    {
+        [$why, $fix, $db] = self::whyNotReady($conn) ?? ['Not available.', '', $conn];
+        $co = [1 => 'VNR', 3 => 'Nursery', 11 => 'VVNR'][(int) session('company_id', 1)] ?? ('company '.session('company_id', 1));
+
+        return response()->view('admin.odo_unavailable', ['title' => 'Odometer Policy & Approval Settings', 'why' => $why, 'fix' => $fix, 'company' => $co, 'db' => $db], 200);
     }
 
     private function canEdit(): bool
@@ -64,7 +98,9 @@ class OdoPolicyController extends Controller
     public function index()
     {
         $conn = $this->conn();
-        abort_unless($this->ready($conn), 503, 'Run the database update first (Odometer Policy & Approval Settings).');
+        if (! $this->ready($conn)) {
+            return $this->unavailable($conn);
+        }
         $departments = DB::connection('hrims')->table(LateOdometer::hrims().'.core_departments')->where('is_active', '1')
             ->orderBy('department_name')->get(['id', 'department_name']);
         $settings = DB::connection($conn)->table('odo_backdate_settings')->get()->keyBy('department_id');
@@ -85,7 +121,7 @@ class OdoPolicyController extends Controller
     {
         abort_unless($this->canEdit(), 403, 'Only Finance Super Admin can change the odometer policy.');
         $conn = $this->conn();
-        abort_unless($this->ready($conn), 503);
+        abort_unless($this->ready($conn), 409, self::whyNotReady($conn)[0] ?? 'Not available for this company.');
         $v = $request->validate([
             'auto_punch_days' => 'nullable|integer|min:0|max:30',
             'approval_required' => 'required|boolean',
@@ -158,7 +194,7 @@ class OdoPolicyController extends Controller
     {
         abort_unless($this->canEdit(), 403, 'Only Finance Super Admin can change the odometer policy.');
         $conn = $this->conn();
-        abort_unless($this->ready($conn), 503);
+        abort_unless($this->ready($conn), 409, self::whyNotReady($conn)[0] ?? 'Not available for this company.');
         $v = $request->validate(['scm_allowed_days' => 'required|integer|min:0|max:30', 'other_allowed_days' => 'required|integer|min:0|max:30',
             'scm_approver_code' => 'nullable|string|max:20']);
         $home = DB::connection(LateOdometer::home());
