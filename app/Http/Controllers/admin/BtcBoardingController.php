@@ -166,6 +166,21 @@ class BtcBoardingController extends Controller
         return back()->with('success', $n.' file(s) read and matched.'.($left ? ' '.$left.' still unread - press again.' : ''));
     }
 
+    public function reread(int $id)
+    {
+        abort_unless($this->finance(), 403);
+        $r = DB::table('btc_bp_passes')->where('company_id', $this->company())->where('id', $id)->first();
+        abort_unless($r, 404);
+        try {
+            BtcBoarding::reread($r);
+        } catch (\RuntimeException $e) {
+            return back()->withErrors(['confirm' => $e->getMessage()]);
+        }
+        $n = DB::table('btc_bp_passes')->where('file_hash', $r->file_hash)->where('pass_no', 1)->first();
+
+        return back()->with('success', '#'.$n->id.' read again - '.($n->extract_status === 'failed' ? 'could not be read' : 'read').'; '.(BtcBoarding::MATCH[$n->match_status] ?? $n->match_status).'.');
+    }
+
     public function correct(Request $request, int $id)
     {
         abort_unless($this->finance(), 403);

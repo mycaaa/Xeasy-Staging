@@ -1260,6 +1260,7 @@ Route::prefix('btc')->name('btc.')->group(function () {
         Route::post('/upload', 'upload')->middleware('throttle:20,1')->name('upload');
         Route::post('/read', 'readNow')->middleware('throttle:10,1')->name('read');
         Route::post('/{id}/correct', 'correct')->whereNumber('id')->name('correct');
+        Route::post('/{id}/reread', 'reread')->whereNumber('id')->middleware('throttle:10,1')->name('reread');
         Route::post('/confirm', 'confirm')->middleware('throttle:30,1')->name('confirm');
         Route::post('/reject', 'reject')->name('reject');
         Route::post('/case/{id}/release', 'release')->whereNumber('id')->name('release');

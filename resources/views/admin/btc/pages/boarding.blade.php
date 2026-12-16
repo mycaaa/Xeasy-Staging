@@ -126,7 +126,7 @@
                             <div class="text-muted">{{ $readName[$r->extract_status] ?? $r->extract_status }}</div>
                             @if ($r->extract_note)<div class="text-muted bp-why">{{ $r->extract_note }}</div>@endif</td>
                         <td>{{ $r->passenger_name ?: '-' }}<div><b>{{ $r->pnr }}</b>@if ($r->ticket_no) · {{ $r->ticket_no }}@endif</div>
-                            @if (! $r->pnr && $r->hint_pnr)<div class="text-muted">typed: {{ $r->hint_pnr }}</div>@endif</td>
+                            @if ($r->hint_pnr || $r->hint_name || $r->hint_date)<div class="text-muted">given with upload: {{ trim($r->hint_pnr.' '.$r->hint_name.' '.$d($r->hint_date)) }}</div>@endif</td>
                         <td>{{ $r->flight_no }}@if ($r->airline && ! str_starts_with((string) $r->flight_no, (string) $r->airline)) <span class="text-muted">{{ $r->airline }}</span>@endif
                             <div>{{ $d($r->travel_date) }}</div><div>{{ trim($r->from_airport.' - '.$r->to_airport, ' -') }}</div></td>
                         <td><span class="badge bg-{{ $tone[$r->match_status] ?? 'secondary' }}">{{ $match[$r->match_status] ?? $r->match_status }}</span>
@@ -154,6 +154,7 @@
                                         <div class="d-flex gap-1"><input form="bpc{{ $r->id }}" name="from_airport" value="{{ $r->from_airport }}" placeholder="From" aria-label="From" class="form-control form-control-sm">
                                             <input form="bpc{{ $r->id }}" name="to_airport" value="{{ $r->to_airport }}" placeholder="To" aria-label="To" class="form-control form-control-sm"></div>
                                         <button form="bpc{{ $r->id }}" class="xe-btn xe-btn-plain">Save and match again</button>
+                                        <button form="bpc{{ $r->id }}" formaction="{{ route('btc.bp.reread', $r->id) }}" class="xe-btn xe-btn-plain">Read the file again</button>
                                     </div>
                                 </details>
                             @endif

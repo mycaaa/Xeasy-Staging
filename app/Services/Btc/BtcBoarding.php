@@ -140,18 +140,22 @@ class BtcBoarding
         $res = (new InvoiceReader)->read($row->file_path, 'boarding_pass');
         $passes = $res['ok'] ? self::parse($res['raw']) : [];
         if (! $passes) {
-            // nothing read: keep what the uploader typed, for Finance to complete
-            DB::table('btc_bp_passes')->where('id', $row->id)->update(['extract_status' => 'failed', 'passenger_name' => $row->passenger_name ?: $row->hint_name,
-                'pnr' => $row->pnr ?: $row->hint_pnr, 'travel_date' => $row->travel_date ?: $row->hint_date,
-                'extract_note' => mb_substr($res['error'] ?: 'No boarding pass found in the file (advertisement / instructions page?). Enter the details by hand.', 0, 2000), 'updated_at' => now()]);
+            // 16 Dec 2026: nothing is copied from the typed / booking details into the boarding pass fields - those are
+            // only hints for finding the booking. (Copying them made a wrong file on a booking look like an exact match.)
+            $why = $res['error'] ?: 'No boarding pass details found in the reading service\'s answer. Open the file and enter the details by hand.';
+            if ($res['ok'] && $res['raw']) {
+                $why .= ' Reader answer: '.mb_substr((string) json_encode($res['raw'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), 0, 700);
+            }
+            DB::table('btc_bp_passes')->where('id', $row->id)->update(['extract_status' => 'failed', 'passenger_name' => null, 'pnr' => null, 'ticket_no' => null, 'airline' => null,
+                'flight_no' => null, 'travel_date' => null, 'from_airport' => null, 'to_airport' => null, 'extract_note' => mb_substr($why, 0, 2000), 'updated_at' => now()]);
             self::match(DB::table('btc_bp_passes')->find($row->id));
 
             return;
         }
         foreach (array_values($passes) as $i => $p) {
             $full = $p['passenger_name'] && $p['pnr'] && $p['travel_date'];
-            $vals = ['passenger_name' => $p['passenger_name'] ?: $row->hint_name, 'pnr' => $p['pnr'] ?: $row->hint_pnr, 'ticket_no' => $p['ticket_no'], 'airline' => $p['airline'],
-                'flight_no' => $p['flight_no'], 'travel_date' => $p['travel_date'] ?: $row->hint_date, 'from_airport' => $p['from'], 'to_airport' => $p['to'],
+            $vals = ['passenger_name' => $p['passenger_name'], 'pnr' => $p['pnr'], 'ticket_no' => $p['ticket_no'], 'airline' => $p['airline'],
+                'flight_no' => $p['flight_no'], 'travel_date' => $p['travel_date'], 'from_airport' => $p['from'], 'to_airport' => $p['to'],
                 'extract_status' => $full ? 'read' : 'partial', 'extract_note' => $full ? null : 'Some details could not be read - check and complete them.', 'updated_at' => now()];
             if ($i === 0) {
                 DB::table('btc_bp_passes')->where('id', $row->id)->update($vals);
@@ -161,6 +165,18 @@ class BtcBoarding
             }
             self::match(DB::table('btc_bp_passes')->find($id));
         }
+    }
+
+    /** Read a file again (after the reader improved, or a better scan): its extra passes go, the first is read anew. */
+    public static function reread(object $row): void
+    {
+        if (DB::table('btc_bp_passes')->where('file_hash', $row->file_hash)->where('match_status', 'confirmed')->exists()) {
+            throw new RuntimeException('A boarding pass from this file is already verified - it is not read again.');
+        }
+        DB::table('btc_bp_passes')->where('file_hash', $row->file_hash)->where('pass_no', '>', 1)->delete();
+        $first = DB::table('btc_bp_passes')->where('file_hash', $row->file_hash)->where('pass_no', 1)->first();
+        DB::table('btc_bp_passes')->where('id', $first->id)->update(['extract_status' => 'pending', 'match_status' => 'new', 'updated_at' => now()]);
+        self::read(DB::table('btc_bp_passes')->find($first->id));
     }
 
     /** Insert helper for an extra pass of the same file (keeps the file, source and hints). */
@@ -427,6 +443,14 @@ class BtcBoarding
         $pnr = $row->pnr ?: $row->hint_pnr;
         $name = (string) ($row->passenger_name ?: $row->hint_name);
         $date = $row->travel_date ?: $row->hint_date;
+        // what the boarding pass itself says, as against details typed by the uploader or taken from the booking
+        $readOwn = ($row->pnr || $row->passenger_name) && $row->extract_status !== 'failed';
+        $hinted = [];
+        foreach (['pnr' => 'PNR', 'passenger_name' => 'passenger', 'travel_date' => 'date'] as $col => $label) {
+            if (! $row->$col && $row->{['pnr' => 'hint_pnr', 'passenger_name' => 'hint_name', 'travel_date' => 'hint_date'][$col]}) {
+                $hinted[] = $label;
+            }
+        }
         if (! $pnr && $name === '') {
             DB::table('btc_bp_passes')->where('id', $row->id)->update($upd + ['match_status' => $row->extract_status === 'pending' ? 'new' : 'review',
                 'match_reason' => 'No PNR and no passenger name read - complete them from the boarding pass.']);
@@ -502,6 +526,16 @@ class BtcBoarding
         } else {
             $st = 'review';
             $reason = $top['why'].'.';
+        }
+        // a match resting on typed / booking details and not on the boarding pass is never exact or probable: Finance
+        // opens the file and checks (a wrong boarding pass uploaded on a booking must not look verified)
+        if ($hinted && in_array($st, ['exact', 'probable'], true)) {
+            $st = 'review';
+            $reason = ($readOwn ? 'The '.implode(', ', $hinted).' could not be read from the boarding pass' : 'Nothing could be read from the boarding pass')
+                .' - matched on the typed / booking details only; open the file and check, or correct the details. '.$reason;
+        }
+        if ($row->pnr && $row->hint_pnr && $row->pnr !== $row->hint_pnr) {
+            $reason = 'The boarding pass PNR '.$row->pnr.' is not the PNR given with the upload ('.$row->hint_pnr.'). '.$reason;
         }
         DB::table('btc_bp_passes')->where('id', $row->id)->update(array_merge($upd, ['match_status' => $st, 'match_reason' => mb_substr($reason, 0, 500),
             'candidates' => json_encode($cands), 'btc_case_id' => $top['case_id'] ?? $row->btc_case_id, 'segment_key' => in_array($st, ['exact', 'probable', 'review'], true) ? ($top['key'] ?? null) : null,
