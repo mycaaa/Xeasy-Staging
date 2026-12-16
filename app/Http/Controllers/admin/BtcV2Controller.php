@@ -931,7 +931,7 @@ class BtcV2Controller extends Controller
 
         return view('admin.btc.pages.focus_batches', app(BtcController::class)->caseWindowData() + ['title' => 'Focus export history', 'icon' => 'ri-history-line',
             'sub' => 'Downloaded Focus import files and each bill\'s accounting status', 'batches' => $batches, 'cases' => $cases, 'counts' => $counts,
-            'statuses' => \App\Services\Btc\BtcFocusExport::STATUSES, 'canMark' => auth()->user()->can('btc.finance') || auth()->user()->can('btc.fin_approver') || auth()->user()->can('btc.admin')]);
+            'focusStatuses' => \App\Services\Btc\BtcFocusExport::STATUSES, 'canMark' => auth()->user()->can('btc.finance') || auth()->user()->can('btc.fin_approver') || auth()->user()->can('btc.admin')]);
     }
 
     public function focusStatus(Request $request)

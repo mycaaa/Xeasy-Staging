@@ -12,7 +12,7 @@
     @include('admin.btc.pages._nav', ['title' => $title, 'icon' => $icon, 'sub' => $sub])
     <section class="xe-section mb-2"><div class="p-2 px-3 d-flex flex-wrap gap-2 align-items-center small">
         <span class="fw-semibold me-1">Bills with a Focus DocNo:</span>
-        @foreach ($statuses as $k => $l)
+        @foreach ($focusStatuses as $k => $l)
             <span class="badge bg-{{ $tone[$k] }} bg-opacity-75">{{ $l }}: {{ (int) ($counts[$k] ?? 0) }}</span>
         @endforeach
         <span class="text-muted ms-2">A downloaded file makes its bills "exported"; mark them posted once they are in Focus. A failed bill is corrected and downloaded again with the same DocNo.</span>
@@ -42,7 +42,7 @@
                                 <td>{{ $c->vendor_name }} · {{ $c->bill_no }}</td>
                                 <td>{{ trim($c->emp_code.' '.$c->emp_name) }}</td>
                                 <td class="text-end">{{ $inr($c->bill_amount) }}</td>
-                                <td><span class="badge bg-{{ $tone[$c->focus_status ?: 'generated'] ?? 'secondary' }}">{{ $statuses[$c->focus_status ?: 'generated'] ?? $c->focus_status }}</span>
+                                <td><span class="badge bg-{{ $tone[$c->focus_status ?: 'generated'] ?? 'secondary' }}">{{ $focusStatuses[$c->focus_status ?: 'generated'] ?? $c->focus_status }}</span>
                                     @if ($c->focus_status_at)<div class="text-muted">{{ \Carbon\Carbon::parse($c->focus_status_at)->format('d-m-Y H:i') }} {{ $c->focus_status_by }}</div>@endif
                                     @if ($c->focus_status_note)<div>{{ $c->focus_status_note }}</div>@endif</td>
                             </tr>
