@@ -607,7 +607,7 @@
             @empty
                 <p class="small text-muted mb-2">There is no help video for this screen yet.</p>
             @endforelse
-            <a href="{{ url(config('help_videos.path', 'help-videos')) }}" class="btn btn-sm btn-outline-primary w-100 mt-1"><i class="ri-video-line me-1"></i>All help videos</a>
+            <a href="{{ url(config('help_videos.path', 'help-library')) }}" class="btn btn-sm btn-outline-primary w-100 mt-1"><i class="ri-video-line me-1"></i>All help videos</a>
         </div>
     </div>
     @include('help.player')

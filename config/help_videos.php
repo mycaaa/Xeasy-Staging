@@ -14,7 +14,7 @@
  *  platform   - web or app
  */
 return [
-    'path' => 'help-videos',   // the library page
+    'path' => 'help-library',   // the library page
     'files' => 'help-media',   // folder under public/ holding {id}.mp4 / {id}.jpg / {id}.json (not a page path: a folder named like the page hides the page)
 
     'roles' => [

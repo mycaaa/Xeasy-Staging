@@ -1159,7 +1159,10 @@ Route::get('/account-summary', [AccountSummaryController::class, 'index'])->midd
 Route::get('/eligibility/list', [\App\Http\Controllers\admin\EligibilityLinkController::class, 'list'])->middleware('auth')->name('eligibility.list');
 Route::get('/eligibility/{empid}', [\App\Http\Controllers\admin\EligibilityLinkController::class, 'employee'])->middleware('auth')->whereNumber('empid')->name('eligibility.employee');
 // HELP-01 (17 Dec 2026, testing point 127): help & training videos for every signed-in user
-Route::get('/help-videos', [\App\Http\Controllers\HelpVideoController::class, 'index'])->middleware('auth')->name('help.videos');
+// HELP-LOOP-01 (17 Dec 2026): the library moved to /help-library. Browsers that opened /help-videos while a folder of that
+// name briefly existed cached a permanent /help-videos -> /help-videos/ redirect, which loops with Laravel's slash rule.
+Route::get('/help-library', [\App\Http\Controllers\HelpVideoController::class, 'index'])->middleware('auth')->name('help.videos');
+Route::get('/help-videos', fn () => redirect()->to('/help-library'))->middleware('auth');
 // KM-CAP-01: HOD approval of running km above the monthly limit
 Route::middleware(['auth'])->group(function () {
     Route::get('/km-cap-approvals', [\App\Http\Controllers\admin\KmCapApprovalController::class, 'index'])->name('km.cap.approvals');
