@@ -65,7 +65,7 @@ class HelpVideos
 
     public static function withFile(array $v): array
     {
-        $dir = trim((string) config('help_videos.path', 'help-videos'), '/');
+        $dir = trim((string) config('help_videos.files', 'help-media'), '/');
         $file = public_path($dir.'/'.$v['id'].'.mp4');
         $v['ready'] = is_file($file);
         $v['url'] = $v['ready'] ? asset($dir.'/'.$v['id'].'.mp4').'?v='.filemtime($file) : null;

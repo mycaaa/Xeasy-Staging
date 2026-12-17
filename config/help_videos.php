@@ -3,7 +3,7 @@
 /*
  * HELP-01 (testing point 127, 17 Dec 2026): Xeasy help & training videos.
  *
- * One short video per task, grouped by role. Each video plays from public/help-videos/{id}.mp4 (poster {id}.jpg);
+ * One short video per task, grouped by role. Page: /help-videos. Each video plays from public/help-media/{id}.mp4 (poster {id}.jpg);
  * the files are uploaded to the server separately (not kept in git). A video whose file is not there yet is listed
  * as "coming soon".
  *
@@ -14,7 +14,8 @@
  *  platform   - web or app
  */
 return [
-    'path' => 'help-videos',
+    'path' => 'help-videos',   // the library page
+    'files' => 'help-media',   // folder under public/ holding {id}.mp4 / {id}.jpg / {id}.json (not a page path: a folder named like the page hides the page)
 
     'roles' => [
         'employee' => ['title' => 'Employee', 'icon' => 'ri-user-line', 'intro' => 'Upload bills, odometer, submit the month, advances and your Claim Score.'],
