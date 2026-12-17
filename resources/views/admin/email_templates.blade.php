@@ -169,7 +169,7 @@
     </div>
 
     <!-- Notification Schedule Section -->
-    <div class="row mt-3 p-4">
+    <div class="row mt-3 p-4 mx-0">{{-- RESP-01: no 12px spill past the edge --}}
         <div class="col-lg-12">
             <div class="card">
                 <div class="card-header align-items-center d-flex">

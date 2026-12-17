@@ -414,7 +414,7 @@
                             </div>
                         </div>
                     </div>
-                    <div>
+                    <div class="xe-wide-wrap xe-sticky-last">{{-- RESP-01: the table scrolls in its own box, Action stays in view --}}
                         <table class="estable table table-bordered">
                             <thead class="sticky-top">
                                 <tr>

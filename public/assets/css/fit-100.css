@@ -1,0 +1,32 @@
+/* RESP-01 (17 Dec 2026, testing point 141): screens fit at 100% browser zoom on 1280-1366 px laptops.
+   Found by measuring all 101 menu screens at 1280x720 and 1366x768. */
+
+/* Headers with buttons / filters wrap to a second line instead of running off the right edge */
+.card-header.d-flex { flex-wrap: wrap; row-gap: .5rem; }
+#dataPunchSection { flex-wrap: wrap; row-gap: .5rem; }
+#dataPunchSection .status-buttons,
+#dataPunchSection .dropdowns { flex-wrap: wrap; row-gap: .35rem; }
+@media (max-width: 1600px) {
+    #dataPunchSection .status-buttons,
+    #dataPunchSection .dropdowns { margin-left: 0; }
+    #dataPunchSection .status-btn { padding: 4px 8px; }
+}
+
+/* Wide tables scroll inside their own box (header stays on top), and the action column stays in view */
+.xe-wide-wrap { overflow: auto; max-height: calc(100vh - 210px); }
+.xe-wide-wrap > table { margin-bottom: 0; }
+.xe-sticky-last > table > thead > tr:first-child > th:last-child,
+.xe-sticky-last > table > tbody > tr > td:last-child,
+.btc-req-scroll .btc-req-table > thead > tr > th:last-child,
+.btc-req-scroll .btc-req-table > tbody > tr > td:last-child {
+    position: sticky; right: 0; z-index: 2;
+    background: var(--vz-card-bg, #fff);
+    box-shadow: -3px 0 5px -2px rgba(15, 23, 42, .15);
+}
+.xe-sticky-last > table > thead > tr:first-child > th:last-child,
+.btc-req-scroll .btc-req-table > thead > tr > th:last-child { z-index: 4; background: var(--vz-light, #f3f6f9); }
+
+/* Expense payments: a little tighter on laptop screens */
+@media (max-width: 1440px) {
+    .estable > :not(caption) > * > * { padding: .35rem .4rem; font-size: .78rem; }
+}

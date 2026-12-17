@@ -30,6 +30,8 @@
     <link href="{{ URL::to('/') }}/assets/css/icons.min.css" rel="stylesheet" type="text/css" />
     <link href="{{ URL::to('/') }}/assets/css/app.min.css" rel="stylesheet" type="text/css" />
     <link href="{{ URL::to('/') }}/assets/css/custom.min.css" rel="stylesheet" type="text/css" />
+    {{-- RESP-01 (testing point 141): fit at 100% zoom --}}
+    <link href="{{ URL::to('/') }}/assets/css/fit-100.css?v={{ @filemtime(public_path('assets/css/fit-100.css')) }}" rel="stylesheet" type="text/css" />
     <link href="{{ URL::to('/') }}/assets/css/pastel.css?v={{ filemtime(public_path('assets/css/pastel.css')) }}" rel="stylesheet" type="text/css" /><!-- PASTEL-01 -->
     <link href="{{ URL::to('/') }}/assets/css/a11y.css?v={{ filemtime(public_path('assets/css/a11y.css')) }}" rel="stylesheet" type="text/css" /><!-- U-03 -->
     <link href="{{ URL::to('/') }}/assets/css/xe-screen.css?v={{ filemtime(public_path('assets/css/xe-screen.css')) }}" rel="stylesheet" type="text/css" /><!-- SCREEN-ALIGN-01 -->
