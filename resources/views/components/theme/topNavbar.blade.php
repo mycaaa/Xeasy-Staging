@@ -122,14 +122,17 @@
                 @endauth
                 @auth
                     {{-- HELP-01 (17 Dec 2026, testing point 127): help videos for this screen --}}
-                    @php($helpHere = \App\Support\HelpVideos::forPath(auth()->user(), request()->path()))
+                    @php
+                        $helpHere = \App\Support\HelpVideos::forPath(auth()->user(), request()->path());
+                        $helpReady = collect($helpHere)->where('ready', true)->count();
+                    @endphp
                     <button type="button"
                         class="btn btn-icon btn-topbar material-shadow-none btn-ghost-secondary rounded-circle position-relative"
                         data-bs-toggle="offcanvas" data-bs-target="#helpOffcanvas" aria-controls="helpOffcanvas"
                         title="Help videos" aria-label="Help videos">
                         <i class='ri-question-line fs-22'></i>
-                        @if (collect($helpHere)->where('ready', true)->count())
-                            <span class="position-absolute topbar-badge fs-10 translate-middle badge rounded-pill bg-info">{{ collect($helpHere)->where('ready', true)->count() }}</span>
+                        @if ($helpReady)
+                            <span class="position-absolute topbar-badge fs-10 translate-middle badge rounded-pill bg-info">{{ $helpReady }}</span>
                         @endif
                     </button>
                 @endauth
