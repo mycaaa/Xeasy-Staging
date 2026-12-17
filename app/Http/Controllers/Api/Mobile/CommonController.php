@@ -74,7 +74,9 @@ class CommonController extends BaseMobileController
         $expenseConn = $this->getExpenseConnection($comId);
 
         $run_qry = DB::connection($expenseConn)
-            ->select("select YearId, Year, Status from financialyear order by YearId desc limit 0,3");
+            // YEAR-CUR-02 (17 Dec 2026, testing sheet row "draft mismatch"): same as the legacy year list (YEAR-CUR-01) - the
+            // year containing today is the Active one; VVNR's master still flags 2025-26, so the app opened last year's drafts
+            ->select("select YearId, Year, CASE WHEN CURDATE() BETWEEN FromDate AND Todate THEN 'Active' ELSE 'Deactive' END AS Status from financialyear order by YearId desc limit 0,3");
 
         if (count($run_qry) > 0) {
             $carray = $this->stringifyRows($run_qry);
