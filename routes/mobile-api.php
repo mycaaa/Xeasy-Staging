@@ -172,6 +172,9 @@ Route::match(['get', 'post'], '{comId}/appversion.php', [AppVersionController::c
 // CLAIM-SCORE-06 (17 Nov 2026): My Claim Score / My Team for the app
 Route::match(['get', 'post'], 'claim_score.php', [App\Http\Controllers\Api\Mobile\ClaimScoreApiController::class, 'handle']);
 Route::match(['get', 'post'], '{comId}/claim_score.php', [App\Http\Controllers\Api\Mobile\ClaimScoreApiController::class, 'handle'])->where('comId', '[0-9]+');
+// HELP-01 (17 Dec 2026, testing point 127): help & training videos for the app
+Route::match(['get', 'post'], 'help_videos.php', [App\Http\Controllers\Api\Mobile\HelpVideosApiController::class, 'handle']);
+Route::match(['get', 'post'], '{comId}/help_videos.php', [App\Http\Controllers\Api\Mobile\HelpVideosApiController::class, 'handle'])->where('comId', '[0-9]+');
 // BTC-APP-01 (17 Nov 2026): Bill To Company in the app
 Route::match(['get', 'post'], 'btc.php', [App\Http\Controllers\Api\Mobile\BtcApiController::class, 'handle']);
 Route::match(['get', 'post'], '{comId}/btc.php', [App\Http\Controllers\Api\Mobile\BtcApiController::class, 'handle'])->where('comId', '[0-9]+');

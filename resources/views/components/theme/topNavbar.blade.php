@@ -120,6 +120,19 @@
                         @endif
                     </div>
                 @endauth
+                @auth
+                    {{-- HELP-01 (17 Dec 2026, testing point 127): help videos for this screen --}}
+                    @php($helpHere = \App\Support\HelpVideos::forPath(auth()->user(), request()->path()))
+                    <button type="button"
+                        class="btn btn-icon btn-topbar material-shadow-none btn-ghost-secondary rounded-circle position-relative"
+                        data-bs-toggle="offcanvas" data-bs-target="#helpOffcanvas" aria-controls="helpOffcanvas"
+                        title="Help videos" aria-label="Help videos">
+                        <i class='ri-question-line fs-22'></i>
+                        @if (collect($helpHere)->where('ready', true)->count())
+                            <span class="position-absolute topbar-badge fs-10 translate-middle badge rounded-pill bg-info">{{ collect($helpHere)->where('ready', true)->count() }}</span>
+                        @endif
+                    </button>
+                @endauth
                 <button type="button"
                     class="btn btn-icon btn-topbar material-shadow-none btn-ghost-secondary rounded-circle"
                     data-bs-toggle="tooltip" data-bs-placement="bottom" title="Fullscreen" aria-label="Fullscreen" data-toggle="fullscreen">
@@ -571,3 +584,28 @@
         </div>
     </div>
 </div>
+@auth
+    {{-- HELP-01 (17 Dec 2026, testing point 127): help videos for the screen being viewed --}}
+    <div class="offcanvas offcanvas-end" tabindex="-1" id="helpOffcanvas" aria-labelledby="helpOffcanvasLabel" style="width:360px">
+        <div class="offcanvas-header border-bottom py-2">
+            <h6 class="offcanvas-title" id="helpOffcanvasLabel"><i class="ri-question-line me-1"></i>Help for this screen</h6>
+            <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Close"></button>
+        </div>
+        <div class="offcanvas-body p-2">
+            @forelse ($helpHere ?? [] as $v)
+                @if ($v['ready'])
+                    <button type="button" class="btn btn-light w-100 text-start mb-2 p-2 d-flex gap-2 align-items-start help-video-open" data-video="{{ $v['id'] }}" data-url="{{ $v['url'] }}" data-title="{{ $v['title'] }}">
+                        <i class="ri-play-circle-line fs-22 text-primary"></i>
+                        <span><span class="d-block fw-semibold small">{{ $v['title'] }}</span><span class="d-block small text-muted">{{ $v['summary'] }}</span></span>
+                    </button>
+                @else
+                    <div class="border rounded mb-2 p-2 small"><span class="fw-semibold">{{ $v['title'] }}</span> <span class="text-muted">- coming soon</span></div>
+                @endif
+            @empty
+                <p class="small text-muted mb-2">There is no help video for this screen yet.</p>
+            @endforelse
+            <a href="{{ url(config('help_videos.path', 'help-videos')) }}" class="btn btn-sm btn-outline-primary w-100 mt-1"><i class="ri-video-line me-1"></i>All help videos</a>
+        </div>
+    </div>
+    @include('help.player')
+@endauth
