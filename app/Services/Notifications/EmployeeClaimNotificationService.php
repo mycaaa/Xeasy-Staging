@@ -57,6 +57,8 @@ class EmployeeClaimNotificationService
         $rows = DB::table("y{$yearId}_expenseclaims as e")
             ->leftJoin('claimtype as ct', 'ct.ClaimId', '=', 'e.ClaimId')
             ->where('e.ClaimStatus', '!=', 'Deactivate')
+            // cuts made by the auto-verify job (stopped 17 Dec, points 124/125) are not mailed while Finance decides on them
+            ->where(fn ($q) => $q->whereNull('e.verification_source')->orWhereNotIn('e.verification_source', ['auto', 'auto_adjusted']))
             ->where(function ($q) use ($since) {
                 $q->where(fn ($v) => $v->where('e.VerifyDate', '>=', $since)->whereColumn('e.VerifyTAmt', '<', 'e.FilledTAmt'))
                   ->orWhere(fn ($a) => $a->where('e.ApprDate', '>=', $since)->whereColumn('e.ApprTAmt', '<', 'e.VerifyTAmt'));
