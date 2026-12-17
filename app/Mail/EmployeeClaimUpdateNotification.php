@@ -50,7 +50,7 @@ class EmployeeClaimUpdateNotification extends Mailable implements ShouldQueue
     public function build()
     {
         $subject = match ($this->kind) {
-            'deduction' => 'Xeasy: amount deducted on your expense claim',
+            'deduction' => 'Xeasy: amount deducted on your '.(! empty($this->data['monthName']) ? $this->data['monthName'].' ' : '').'expense claims',
             'month_approved' => 'Xeasy: your expense claims for '.($this->data['monthName'] ?? '').' are approved',
             'month_financed' => 'Xeasy: your expense claims for '.($this->data['monthName'] ?? '').' are cleared by Finance',
             'payment_confirmed' => 'Xeasy: payment made for your '.($this->data['monthName'] ?? '').' expense claims',

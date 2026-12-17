@@ -44,44 +44,71 @@ class EmployeeClaimNotificationService
         return $stats;
     }
 
+    /**
+     * DEDUCT-MAIL-01 (17 Dec 2026, testing point 124, agreed by Arvind): deduction mails only for a SUBMITTED month whose
+     * claims are ALL verified - one mail per employee per month listing every verification deduction of that month.
+     * Nothing is sent for an open (unsubmitted) month or while any claim of the month still waits for verification.
+     * Approval deductions: one mail per employee per month once the month is approved. Each claim is in a mail once
+     * (eml_stage_email_logs, same keys as before, so claims mailed earlier are not mailed again).
+     */
     private function deductions(int $yearId, string $from, bool $dryRun, array &$stats): void
     {
+        $since = Carbon::now('Asia/Kolkata')->subDays(max(1, (int) config('xeasy_notifications.employee.deduction_window_days', 60)))->toDateString();
         $rows = DB::table("y{$yearId}_expenseclaims as e")
             ->leftJoin('claimtype as ct', 'ct.ClaimId', '=', 'e.ClaimId')
             ->where('e.ClaimStatus', '!=', 'Deactivate')
-            ->where(function ($q) use ($from) {
-                $q->where(fn ($v) => $v->where('e.VerifyDate', '>=', $from)->whereColumn('e.VerifyTAmt', '<', 'e.FilledTAmt'))
-                  ->orWhere(fn ($a) => $a->where('e.ApprDate', '>=', $from)->whereColumn('e.ApprTAmt', '<', 'e.VerifyTAmt'));
+            ->where(function ($q) use ($since) {
+                $q->where(fn ($v) => $v->where('e.VerifyDate', '>=', $since)->whereColumn('e.VerifyTAmt', '<', 'e.FilledTAmt'))
+                  ->orWhere(fn ($a) => $a->where('e.ApprDate', '>=', $since)->whereColumn('e.ApprTAmt', '<', 'e.VerifyTAmt'));
             })
-            ->select('e.ExpId', 'e.CrBy', 'e.BillDate', 'e.FilledTAmt', 'e.VerifyTAmt', 'e.VerifyTRemark', 'e.VerifyDate',
+            ->select('e.ExpId', 'e.CrBy', 'e.ClaimMonth', 'e.BillDate', 'e.FilledTAmt', 'e.VerifyTAmt', 'e.VerifyTRemark', 'e.VerifyDate',
                 'e.ApprTAmt', 'e.ApprTRemark', 'e.ApprDate', 'ct.ClaimName')
             ->get();
 
-        $byEmployeeStage = [];
+        $groups = [];
         foreach ($rows as $r) {
-            if ($r->VerifyDate >= $from && (float) $r->VerifyTAmt < (float) $r->FilledTAmt) {
-                $byEmployeeStage[$r->CrBy]['verification'][] = ['row' => $r, 'from' => (float) $r->FilledTAmt, 'to' => (float) $r->VerifyTAmt, 'remark' => trim((string) $r->VerifyTRemark)];
+            $m = (int) $r->ClaimMonth;
+            if ($r->VerifyDate >= $since && (float) $r->VerifyTAmt < (float) $r->FilledTAmt) {
+                $groups[$r->CrBy][$m]['verification'][] = ['row' => $r, 'from' => (float) $r->FilledTAmt, 'to' => (float) $r->VerifyTAmt, 'remark' => trim((string) $r->VerifyTRemark)];
             }
-            if ($r->ApprDate >= $from && (float) $r->ApprTAmt < (float) $r->VerifyTAmt) {
-                $byEmployeeStage[$r->CrBy]['approval'][] = ['row' => $r, 'from' => (float) $r->VerifyTAmt, 'to' => (float) $r->ApprTAmt, 'remark' => trim((string) $r->ApprTRemark)];
+            if ($r->ApprDate >= $since && (float) $r->ApprTAmt < (float) $r->VerifyTAmt) {
+                $groups[$r->CrBy][$m]['approval'][] = ['row' => $r, 'from' => (float) $r->VerifyTAmt, 'to' => (float) $r->ApprTAmt, 'remark' => trim((string) $r->ApprTRemark)];
             }
         }
 
-        foreach ($byEmployeeStage as $employeeId => $stages) {
-            foreach ($stages as $stage => $items) {
-                $type = "employee_deduction_{$stage}";
-                $new = array_values(array_filter($items, fn ($i) => ! $this->alreadySent((int) $employeeId, $type, (int) $i['row']->ExpId, "Y{$yearId}")));
-                if (empty($new)) {
-                    continue;
+        foreach ($groups as $employeeId => $months) {
+            foreach ($months as $month => $stages) {
+                $mf = DB::table("y{$yearId}_monthexpensefinal")->where('EmployeeID', $employeeId)->where('Month', $month)->where('YearId', $yearId)
+                    ->first(['Status', 'Approved_Date']);
+                if (! $mf || $mf->Status !== 'Closed') {
+                    $stats['held_open_month'] = ($stats['held_open_month'] ?? 0) + 1;
+                    continue;   // month not submitted: no mail yet
                 }
-                $lines = array_map(fn ($i) => [
-                    'exp_id' => $i['row']->ExpId,
-                    'claim' => $i['row']->ClaimName ?? 'Claim',
-                    'bill_date' => $i['row']->BillDate ? Carbon::parse($i['row']->BillDate)->format('d-m-Y') : '',
-                    'from' => $i['from'], 'to' => $i['to'], 'remark' => $i['remark'],
-                ], $new);
-                $keys = array_map(fn ($i) => (int) $i['row']->ExpId, $new);
-                $this->deliver((int) $employeeId, 'deduction', ['stage' => $stage, 'lines' => $lines], $type, $keys, "Y{$yearId}", 'approval_notification', $dryRun, $stats);
+                $waiting = DB::table("y{$yearId}_expenseclaims")->where('CrBy', $employeeId)->where('ClaimMonth', $month)->where('ClaimYearId', $yearId)
+                    ->whereIn('ClaimStatus', ['Submitted', 'Filled', 'Return', 'Open'])->exists();
+                if ($waiting) {
+                    $stats['held_verification_pending'] = ($stats['held_verification_pending'] ?? 0) + 1;
+                    continue;   // some claim of the month still waits for verification: wait for the whole month
+                }
+                foreach ($stages as $stage => $items) {
+                    if ($stage === 'approval' && ! $this->validDate($mf->Approved_Date)) {
+                        continue;   // approval deductions once the month is approved
+                    }
+                    $type = "employee_deduction_{$stage}";
+                    $new = array_values(array_filter($items, fn ($i) => ! $this->alreadySent((int) $employeeId, $type, (int) $i['row']->ExpId, "Y{$yearId}")));
+                    if (empty($new)) {
+                        continue;
+                    }
+                    $lines = array_map(fn ($i) => [
+                        'exp_id' => $i['row']->ExpId,
+                        'claim' => $i['row']->ClaimName ?? 'Claim',
+                        'bill_date' => $i['row']->BillDate ? Carbon::parse($i['row']->BillDate)->format('d-m-Y') : '',
+                        'from' => $i['from'], 'to' => $i['to'], 'remark' => $i['remark'],
+                    ], $new);
+                    $keys = array_map(fn ($i) => (int) $i['row']->ExpId, $new);
+                    $this->deliver((int) $employeeId, 'deduction', ['stage' => $stage, 'lines' => $lines,
+                        'monthName' => Carbon::createFromFormat('!m', $month)->format('F')], $type, $keys, "Y{$yearId}", 'approval_notification', $dryRun, $stats);
+                }
             }
         }
     }
