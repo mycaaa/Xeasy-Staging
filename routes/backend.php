@@ -1155,6 +1155,9 @@ Route::prefix('resigned-submission-reminder')->middleware(['auth', 'permission:s
 // SEC-PRINT-01 (21 Nov 2026): an employee's month summary and account summary need a signed-in user
 Route::get('/printdetails', [PrintDetailsController::class, 'printDetails'])->middleware('auth')->name('print.details');
 Route::get('/account-summary', [AccountSummaryController::class, 'index'])->middleware('auth');
+// ELIG-LINK-01 (17 Dec 2026, testing point 140): HRIMS Employee Eligibility through a fresh signed link
+Route::get('/eligibility/list', [\App\Http\Controllers\admin\EligibilityLinkController::class, 'list'])->middleware('auth')->name('eligibility.list');
+Route::get('/eligibility/{empid}', [\App\Http\Controllers\admin\EligibilityLinkController::class, 'employee'])->middleware('auth')->whereNumber('empid')->name('eligibility.employee');
 // HELP-01 (17 Dec 2026, testing point 127): help & training videos for every signed-in user
 Route::get('/help-videos', [\App\Http\Controllers\HelpVideoController::class, 'index'])->middleware('auth')->name('help.videos');
 // KM-CAP-01: HOD approval of running km above the monthly limit

@@ -1,6 +1,11 @@
 <?php
 
 return [
+    // ELIG-LINK-01 (testing point 140): signed links to HRIMS Employee Eligibility; the key lives only in .env
+    'eligibility' => [
+        'base' => env('ELIGIBILITY_PAGES_BASE', 'https://vnrseeds.co.in/public'),
+        'key' => env('ELIGIBILITY_PAGES_KEY'),
+    ],
 
     /*
     |--------------------------------------------------------------------------

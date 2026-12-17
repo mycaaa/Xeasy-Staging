@@ -2282,7 +2282,7 @@ class VerifierController extends Controller
             . "&Month={$row->Month}"
             . '&Year=' . $calYear;
 
-        $eligibilityUrl = "https://vnrseeds.co.in/public/api/Eligibility_records?empid={$row->EmployeeID}";
+        $eligibilityUrl = url('eligibility/'.(int) $row->EmployeeID); // ELIG-LINK-01: Xeasy makes a fresh signed HRIMS link
 
         $html = '<div class="d-flex justify-content-center gap-2">';
 

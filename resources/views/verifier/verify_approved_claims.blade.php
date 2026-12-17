@@ -233,7 +233,7 @@
         function openViewElig() {
             var empId = window._currentViewEmpId;
             if (!empId) return;
-            openPopUpWindow('https://vnrseeds.co.in/public/api/Eligibility_records?empid=' + empId);
+            openPopUpWindow('{{ url('eligibility') }}/' + encodeURIComponent(empId)); // ELIG-LINK-01: signed by Xeasy
         }
 
         function openViewEmpKm() {
