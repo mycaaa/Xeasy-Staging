@@ -51,9 +51,13 @@ class ClaimScoreService
 
     private ?array $raw = null;
 
+    /** CO-DB-01 (17 Dec 2026, testing point 123): claims, months and ratings come from the company's own expense database. */
+    public string $conn;
+
     public function __construct(public int $companyId = 1, public ?int $yearId = null)
     {
-        $this->yearId = $yearId ?: \App\Support\CurrentYear::id();
+        $this->conn = \App\Helpers\DatabaseSwitcher::getExpenseConnection($companyId);
+        $this->yearId = $yearId ?: \App\Support\CurrentYear::id($this->conn);
     }
 
     public static function forSession(): self
@@ -156,7 +160,7 @@ class ClaimScoreService
     private function loadFyStartYear(): int
     {
         try {
-            $from = DB::connection('expense')->table('financialyear')->where('YearId', $this->yearId)->value('FromDate');
+            $from = DB::connection($this->conn)->table('financialyear')->where('YearId', $this->yearId)->value('FromDate');
             if ($from) {
                 return (int) substr((string) $from, 0, 4);
             }
@@ -253,7 +257,7 @@ class ClaimScoreService
 
     public function buildRaw(): array
     {
-        $d = DB::connection('expense');
+        $d = DB::connection($this->conn);
         $hdb = DB::connection('hrims')->getDatabaseName();
         $y = $this->yearId;
         $ec = "y{$y}_expenseclaims";
@@ -274,7 +278,8 @@ class ClaimScoreService
             $E[$r->e][$r->m] = ['n' => (int) $r->n, 'inc' => (int) $r->inc, 'late' => (int) $r->late];
         }
         $map = ['bill_to_upload' => 't1', 'punch_to_submit' => 't2', 'submit_to_courier_post' => 't3'];
-        foreach ($d->table('claim_rating_results')->where('company_id', $this->companyId)->where('year_id', $y)->whereIn('month', $months)
+        // star ratings and return / revert logs are kept in the main database for every company (company_id / employee)
+        foreach (DB::connection('expense')->table('claim_rating_results')->where('company_id', $this->companyId)->where('year_id', $y)->whereIn('month', $months)
             ->whereIn('stage_key', array_keys($map))->selectRaw('employee_id e, month m, stage_key k, ROUND(AVG(stars),2) s')
             ->groupBy('employee_id', 'month', 'stage_key')->get() as $r) {
             if (isset($E[$r->e][$r->m])) {
@@ -289,7 +294,7 @@ class ClaimScoreService
             $E[$r->EmployeeID][$r->Month]['onTime'] = $sub ? (int) ($sub <= $due[$r->Month]) : ($due[$r->Month] >= date('Y-m-d') ? null : 0);
         }
         if (Schema::connection('expense')->hasTable('claim_action_logs')) {
-            foreach ($d->table('claim_action_logs')->where('year_id', $y)->whereIn('claim_month', $months)->whereIn('action', ['return', 'revert'])
+            foreach (DB::connection('expense')->table('claim_action_logs')->where('year_id', $y)->whereIn('claim_month', $months)->whereIn('action', ['return', 'revert'])
                 ->selectRaw('employee_id e, claim_month m, COUNT(*) c')->groupBy('employee_id', 'claim_month')->get() as $r) {
                 if (isset($E[$r->e][$r->m])) {
                     $E[$r->e][$r->m]['ret'] = (int) $r->c;
@@ -297,7 +302,7 @@ class ClaimScoreService
             }
         }
         foreach (['bill_duplicate_flags' => 'dup', 'odo_continuity_flags' => 'odo'] as $t => $k) {
-            if (! Schema::connection('expense')->hasTable($t)) {
+            if (! Schema::connection($this->conn)->hasTable($t)) {
                 continue;
             }
             foreach ($d->table("$t as f")->join("$ec as c", 'c.ExpId', '=', 'f.exp_id')->where('f.year_id', $y)

@@ -337,6 +337,8 @@ $(document).ready(function() {
                         allowClear: true,
                         width: '100%'
                     });
+                } else if (response.message) {
+                    showError(response.message);   // CO-DB-01: e.g. VVNR has no advance set-up
                 }
             },
             error: function(xhr) {

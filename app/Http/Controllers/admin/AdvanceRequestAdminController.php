@@ -87,6 +87,10 @@ class AdvanceRequestAdminController extends Controller
     public function getAdvanceTypes()
     {
         try {
+            // CO-DB-01 (17 Dec 2026, testing point 123): VVNR has no advance tables - a clear message instead of an error 500
+            if (! \Illuminate\Support\Facades\Schema::connection(session('expense_connection'))->hasTable('advance_request_types')) {
+                return response()->json(['success' => false, 'data' => [], 'message' => 'Advance requests are not set up for '.(session('company_name') ?: 'this company').' in Xeasy. Switch to VNR from the top bar.']);
+            }
             $types = DB::connection(session('expense_connection'))->table('advance_request_types')->where('is_active', 1)->select('id', 'type_name', 'type_code')->where('id', 1)->get();
             return response()->json(['success' => true, 'data' => $types]);
         } catch (Exception $e) {

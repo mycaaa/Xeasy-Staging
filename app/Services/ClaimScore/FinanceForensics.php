@@ -13,9 +13,13 @@ use Illuminate\Support\Facades\Schema;
  */
 class FinanceForensics
 {
+    /** CO-DB-01 (17 Dec 2026, testing point 123): the company's own expense database (VVNR / Nursery read VNR's before). */
+    public string $conn;
+
     public function __construct(public int $companyId = 1, public ?int $yearId = null)
     {
-        $this->yearId = $yearId ?: \App\Support\CurrentYear::id();
+        $this->conn = \App\Helpers\DatabaseSwitcher::getExpenseConnection($companyId);
+        $this->yearId = $yearId ?: \App\Support\CurrentYear::id($this->conn);
     }
 
     public function data(bool $fresh = false): array
@@ -25,7 +29,16 @@ class FinanceForensics
             Cache::forget($key);
         }
 
-        return Cache::remember($key, 1800, fn () => $this->build());
+        return Cache::remember($key, 3600, fn () => $this->build());
+    }
+
+    /**
+     * SPEED-01 (17 Dec 2026, testing point 123): the board took 29 s to build on the first open. The scheduler builds it
+     * every 30 minutes (Cache::put - the old figures stay until the new ones are ready), so the page opens from cache.
+     */
+    public function warm(): void
+    {
+        Cache::put("claimscore:fin:{$this->companyId}:{$this->yearId}", $this->build(), 3600);
     }
 
     private function safe(callable $f, $default = null)
@@ -41,7 +54,7 @@ class FinanceForensics
 
     private function build(): array
     {
-        $d = DB::connection('expense');
+        $d = DB::connection($this->conn);
         $hdb = DB::connection('hrims')->getDatabaseName();
         $y = $this->yearId;
         $co = $this->companyId;
@@ -52,7 +65,10 @@ class FinanceForensics
         $mIn = implode(',', $months);
         $W = "c.ClaimYearId=$y AND c.ClaimStatus NOT IN ('Deactivate','Deactivat','Draft') AND c.ClaimMonth IN ($mIn) AND e.CompanyId=$co";
         $J = "FROM $ec c JOIN $hdb.hrm_employee e ON e.EmployeeID=c.CrBy";
+        $main = DB::connection('expense');   // star ratings (claim_rating_results) and focus logs are kept in the main database
         $one = fn ($sql) => (array) ($d->selectOne($sql) ?? []);
+        $oneMain = fn ($sql) => (array) ($main->selectOne($sql) ?? []);
+        $allMain = fn ($sql) => array_map(fn ($r) => array_map(fn ($v) => is_numeric($v) ? $v + 0 : $v, (array) $r), $main->select($sql));
         $all = fn ($sql) => array_map(fn ($r) => array_map(fn ($v) => is_numeric($v) ? $v + 0 : $v, (array) $r), $d->select($sql));
         $cut = "COUNT(*) n, SUM(c.FilledTAmt) fil, SUM(c.VerifyTAmt>0) ver, SUM(c.VerifyTAmt>0 AND c.VerifyTAmt<c.FilledTAmt) vcut,
           SUM(CASE WHEN c.VerifyTAmt>0 THEN c.FilledTAmt ELSE 0 END) vfil,
@@ -103,9 +119,9 @@ class FinanceForensics
         }, ['count' => 0, 'amount' => 0, 'top' => []]);
 
         // stage speed and payments
-        $out['finstage'] = $this->safe(fn () => $all("SELECT month m, stage_key k, ROUND(AVG(days_taken),2) days, ROUND(AVG(stars),2) stars, COUNT(*) n FROM claim_rating_results
+        $out['finstage'] = $this->safe(fn () => $allMain("SELECT month m, stage_key k, ROUND(AVG(days_taken),2) days, ROUND(AVG(stars),2) stars, COUNT(*) n FROM claim_rating_results
             WHERE company_id=$co AND year_id=$y AND month IN ($mIn) AND stage_key IN ('receive_to_verify','verify_to_approve','approve_to_finance','finance_to_payment') GROUP BY month, stage_key"), []);
-        $out['finpeople'] = $this->safe(fn () => $all("SELECT rated_person_id p, rated_person_name nm, stage_key k, ROUND(AVG(days_taken),2) days, ROUND(AVG(stars),2) stars, COUNT(*) n FROM claim_rating_results
+        $out['finpeople'] = $this->safe(fn () => $allMain("SELECT rated_person_id p, rated_person_name nm, stage_key k, ROUND(AVG(days_taken),2) days, ROUND(AVG(stars),2) stars, COUNT(*) n FROM claim_rating_results
             WHERE company_id=$co AND year_id=$y AND month IN ($mIn) AND stage_key IN ('approve_to_finance','finance_to_payment','receive_to_verify') AND rated_person_id>0
             GROUP BY rated_person_id, rated_person_name, stage_key HAVING COUNT(*)>=50 ORDER BY n DESC"), []);
         $out['payments'] = $this->safe(fn () => $all("SELECT f.Month m, COUNT(*) months, SUM(f.Finance_Date>'2000-01-01') financed,
@@ -125,15 +141,15 @@ class FinanceForensics
             'claims' => $this->safe(fn () => $one("SELECT COUNT(*) n, SUM(f.Finance_Amount) amt FROM $mf f JOIN $hdb.hrm_employee e ON e.EmployeeID=f.EmployeeID WHERE f.YearId=$y AND e.CompanyId=$co AND f.payment_status='Unsettled'"), []),
             'advances' => $this->safe(fn () => $one("SELECT COUNT(*) n, SUM(COALESCE(NULLIF(finance_approved_amount,0), amount)) amt FROM advance_request_activities WHERE deleted_at IS NULL AND payment_status='Unsettled'"), []),
             // 6 Dec: older unsettled_payments tables have no company_id (one company each) - filter only when it is there
-            'bankfile' => $this->safe(fn () => $one("SELECT SUM(status='Unsettled') n, SUM(status='Unsettled' AND ABS(excel_amount-db_amount)>1) mism FROM unsettled_payments"
-                .(\App\Support\Memo::remember('hasCol|unsettled_payments|company_id', fn () => \Illuminate\Support\Facades\Schema::connection('expense')->hasColumn('unsettled_payments', 'company_id'), 300) ? " WHERE IFNULL(company_id,$co)=$co" : '')), []),
+            'bankfile' => ! Schema::connection($this->conn)->hasTable('unsettled_payments') ? [] : $this->safe(fn () => $one("SELECT SUM(status='Unsettled') n, SUM(status='Unsettled' AND ABS(excel_amount-db_amount)>1) mism FROM unsettled_payments"
+                .(\App\Support\Memo::remember('hasCol|'.$this->conn.'|unsettled_payments|company_id', fn () => \Illuminate\Support\Facades\Schema::connection($this->conn)->hasColumn('unsettled_payments', 'company_id'), 300) ? " WHERE IFNULL(company_id,$co)=$co" : '')), []),
         ];
         $c['advances'] = $this->safe(fn () => $one("SELECT COUNT(*) n, SUM(remaining_balance) bal, SUM(payment_date < DATE_SUB(CURDATE(), INTERVAL 60 DAY)) old60,
             SUM(CASE WHEN payment_date < DATE_SUB(CURDATE(), INTERVAL 60 DAY) THEN remaining_balance END) old60_bal FROM advance_request_activities WHERE deleted_at IS NULL AND payment_date IS NOT NULL AND remaining_balance>0"), []);
         $c['utr'] = $this->safe(fn () => $all("SELECT f.utr_number u, COUNT(*) k, SUM(f.payment_amount) amt FROM $mf f WHERE f.YearId=$y AND f.utr_number<>'' GROUP BY f.utr_number HAVING COUNT(DISTINCT f.EmployeeID)>1"), []);
         $c['pay_order'] = $this->safe(fn () => $one("SELECT SUM(payment_date>'2000-01-01' AND (RecevingDate IS NULL OR RecevingDate<'2000-01-01')) no_hardcopy,
             SUM(payment_date>'2000-01-01' AND Approved_Date>'2000-01-01' AND payment_date<Approved_Date) before_appr FROM $mf WHERE YearId=$y AND Month IN ($mIn)"), []);
-        $c['focus'] = $this->safe(fn () => $one('SELECT COUNT(*) runs, SUM(ABS(difference)>1) diff, SUM(ABS(difference)) amt FROM focus_ledger_recon_logs WHERE IFNULL(company_id,'.$co.')='.$co), []);
+        $c['focus'] = $this->safe(fn () => $oneMain('SELECT COUNT(*) runs, SUM(ABS(difference)>1) diff, SUM(ABS(difference)) amt FROM focus_ledger_recon_logs WHERE IFNULL(company_id,'.$co.')='.$co), []);
         $c['raised'] = $this->safe(fn () => $one("SELECT SUM(c.VerifyTAmt>c.FilledTAmt AND c.VerifyTAmt>0) ver_up, SUM(CASE WHEN c.VerifyTAmt>c.FilledTAmt AND c.VerifyTAmt>0 THEN c.VerifyTAmt-c.FilledTAmt END) ver_amt,
             SUM(c.ApprTAmt>c.VerifyTAmt AND c.VerifyTAmt>0) appr_up, SUM(CASE WHEN c.ApprTAmt>c.VerifyTAmt AND c.VerifyTAmt>0 THEN c.ApprTAmt-c.VerifyTAmt END) appr_amt,
             SUM(c.FinancedTAmt>c.ApprTAmt AND c.ApprTAmt>0) fin_up, SUM(CASE WHEN c.FinancedTAmt>c.ApprTAmt AND c.ApprTAmt>0 THEN c.FinancedTAmt-c.ApprTAmt END) fin_amt $J WHERE $W"), []);
@@ -152,7 +168,7 @@ class FinanceForensics
         $noimg = "IFNULL(c.Img_1,'')='' AND IFNULL(c.Img_2,'')='' AND IFNULL(c.Img_3,'')='' AND IFNULL(c.Img_4,'')='' AND IFNULL(c.Img_5,'')='' AND IFNULL(c.Img1_offline,'')='' AND IFNULL(c.Img2_offline,'')='' AND IFNULL(c.Img3_offline,'')='' AND IFNULL(c.Pdf1_offline,'')='' AND IFNULL(c.Pdf2_offline,'')=''";
         $c['noimg'] = $this->safe(fn () => $one("SELECT COUNT(*) n, SUM(c.FilledTAmt) amt, COUNT(DISTINCT c.CrBy) emps $J WHERE $W AND c.ClaimId<>7 AND c.FilledTAmt>=500 AND $noimg"), []);
         $c['split'] = $this->safe(fn () => $one("SELECT COUNT(*) grp, SUM(k) bills, SUM(s) amt FROM (SELECT c.CrBy, c.ClaimId, DATE(c.BillDate) dd, COUNT(*) k, SUM(c.FilledTAmt) s $J WHERE $W AND c.ClaimId<>7 AND c.FilledTAmt BETWEEN 1 AND 499 GROUP BY c.CrBy, c.ClaimId, DATE(c.BillDate) HAVING COUNT(*)>=4) z"), []);
-        $c['edits'] = $this->safe(fn () => Schema::connection('expense')->hasTable('claim_amount_change_logs') ? $d->table('claim_amount_change_logs')->count() : 0, 0);
+        $c['edits'] = $this->safe(fn () => Schema::connection($this->conn)->hasTable('claim_amount_change_logs') ? $d->table('claim_amount_change_logs')->count() : 0, 0);
         $out['controls'] = $c;
 
         // repeated late submitters (month not submitted by the deadline)

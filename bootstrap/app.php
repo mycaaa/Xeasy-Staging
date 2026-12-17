@@ -113,6 +113,17 @@ return Application::configure(basePath: dirname(__DIR__))
             ->withoutOverlapping()
             ->appendOutputTo(storage_path('logs/transfer-notifications.log'));
 
+        // SPEED-01 (17 Dec 2026): Finance & Forensics board prepared in the background for VNR and VVNR
+        $schedule->call(function () {
+            foreach ([1, 11] as $co) {
+                try {
+                    (new \App\Services\ClaimScore\FinanceForensics($co))->warm();
+                } catch (\Throwable $e) {
+                    \Illuminate\Support\Facades\Log::warning("Finance & Forensics warm-up company {$co}: ".$e->getMessage());
+                }
+            }
+        })->name('finance-forensics-warm')->everyThirtyMinutes()->withoutOverlapping(60);
+
         // Automated Claim Verification.
         // AUTO-VERIFY-OFF-01 (17 Dec 2026, testing points 124/125): when the scheduler was switched on at go-live (16 Dec) this
         // hourly job began marking claims Verified with "Standard compliant expense item (auto generated)" - 6,772 VNR

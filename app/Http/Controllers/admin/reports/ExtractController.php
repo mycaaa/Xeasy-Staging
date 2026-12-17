@@ -14,6 +14,12 @@ class ExtractController extends Controller
     {
         return 'hrims.hrm_employee';
     }
+    /** CO-DB-01 (17 Dec 2026, testing point 123): the company's own database (VVNR read VNR's tables before). */
+    private function db(): \Illuminate\Database\ConnectionInterface
+    {
+        return DB::connection((string) (session('expense_connection') ?: 'expense'));
+    }
+
     private function getExpenseTable(): string
     {
         $year_id = session('year_id');
@@ -28,7 +34,7 @@ class ExtractController extends Controller
     {
         $companyId = session('company_id', 1);
         $organogramOptions = \App\Helpers\OrganogramFilterHelper::getOrganogramFilterOptions($companyId);
-        $claimTypes = DB::table('claimtype')->where('cgId', 1)->where('ClaimStatus', 'A')->whereNotIn('ClaimId', [5, 19, 20])->select('ClaimId as id', 'ClaimName as name', 'ClaimCode as code')->orderBy('ClaimName')->get();
+        $claimTypes = $this->db()->table('claimtype')->where('cgId', 1)->where('ClaimStatus', 'A')->whereNotIn('ClaimId', [5, 19, 20])->select('ClaimId as id', 'ClaimName as name', 'ClaimCode as code')->orderBy('ClaimName')->get();
         return view('admin.reports.extract', array_merge($organogramOptions, compact('claimTypes', 'organogramOptions')));
     }
     public function getData(Request $request)
@@ -55,7 +61,7 @@ class ExtractController extends Controller
         $punchTable = $this->getTempPunchTable();
         $empTable = $this->getHrimsEmployeeTable();
         $hrimsDb = \App\Helpers\DatabaseSwitcher::getHrimsDatabaseName();
-        $query = DB::table('tbl_extraction_queue as eq')
+        $query = $this->db()->table('tbl_extraction_queue as eq')
             ->join("{$expTable} as ec", 'ec.ExpId', '=', 'eq.expid')
             ->join("{$punchTable} as tp", 'tp.id', '=', 'eq.temp_punch_id')
             ->leftJoin('claimtype as ct', 'ct.ClaimId', '=', 'ec.ClaimId')
@@ -100,7 +106,7 @@ class ExtractController extends Controller
             $punchTable = $this->getTempPunchTable();
             $empTable = $this->getHrimsEmployeeTable();
             $hrimsDb = \App\Helpers\DatabaseSwitcher::getHrimsDatabaseName();
-            $query = DB::table('tbl_extraction_queue as eq')
+            $query = $this->db()->table('tbl_extraction_queue as eq')
                 ->join("{$expTable} as ec", 'ec.ExpId', '=', 'eq.expid')
                 ->join("{$punchTable} as tp", 'tp.id', '=', 'eq.temp_punch_id')
                 ->leftJoin('claimtype as ct', 'ct.ClaimId', '=', 'ec.ClaimId')
@@ -142,11 +148,11 @@ class ExtractController extends Controller
             $expTable = $this->getExpenseTable();
             $punchTable = $this->getTempPunchTable();
             $empTable = $this->getHrimsEmployeeTable();
-            $extraction = DB::table('tbl_extraction_queue as eq')->join("{$expTable} as ec", 'ec.ExpId', '=', 'eq.expid')->join("{$punchTable} as tp", 'tp.id', '=', 'eq.temp_punch_id')->leftJoin('claimtype as ct', 'ct.ClaimId', '=', 'ec.ClaimId')->leftJoin("{$empTable} as emp", 'emp.EmployeeID', '=', 'ec.FilledBy')->select('eq.*', 'ec.*', 'ct.ClaimName', 'ct.ClaimCode', 'emp.EmpCode', DB::raw("CONCAT(TRIM(emp.Fname), ' ', COALESCE(TRIM(emp.Sname), ''), ' ', COALESCE(TRIM(emp.Lname), ''), ' (', emp.EmpCode, ')') AS employee_name"))->where('eq.id', $id)->first();
+            $extraction = $this->db()->table('tbl_extraction_queue as eq')->join("{$expTable} as ec", 'ec.ExpId', '=', 'eq.expid')->join("{$punchTable} as tp", 'tp.id', '=', 'eq.temp_punch_id')->leftJoin('claimtype as ct', 'ct.ClaimId', '=', 'ec.ClaimId')->leftJoin("{$empTable} as emp", 'emp.EmployeeID', '=', 'ec.FilledBy')->select('eq.*', 'ec.*', 'ct.ClaimName', 'ct.ClaimCode', 'emp.EmpCode', DB::raw("CONCAT(TRIM(emp.Fname), ' ', COALESCE(TRIM(emp.Sname), ''), ' ', COALESCE(TRIM(emp.Lname), ''), ' (', emp.EmpCode, ')') AS employee_name"))->where('eq.id', $id)->first();
             if (!$extraction) {
                 return response()->json(['error' => 'Record not found'], 404);
             }
-            $details = DB::table("{$expTable}details")->where('ExpId', $extraction->ExpId)->orderBy('ExpId')->get();
+            $details = $this->db()->table("{$expTable}details")->where('ExpId', $extraction->ExpId)->orderBy('ExpId')->get();
             return view('admin.reports.extract_details', compact('extraction', 'details'));
         } catch (\Throwable $e) {
             \Log::error('ExtractController@details error: ' . $e->getMessage());

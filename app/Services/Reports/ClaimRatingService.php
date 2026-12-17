@@ -77,11 +77,14 @@ class ClaimRatingService
             }
             $claims += $data['total_claims'];
             unset($data);
-            $db->transaction(function () use ($db, $month, $rows) {
-                $db->table('claim_rating_results')->where('company_id', $this->companyId)->where('year_id', $this->yearId)
+            // CO-DB-01 (17 Dec 2026): ratings of every company are kept in the main database (company_id); VVNR / Nursery
+            // databases have no claim_rating_results table, so their nightly run failed and stored nothing
+            $res = DB::connection('expense');
+            $res->transaction(function () use ($res, $month, $rows) {
+                $res->table('claim_rating_results')->where('company_id', $this->companyId)->where('year_id', $this->yearId)
                     ->where('month', $month)->delete();
                 foreach (array_chunk($rows, 1000) as $chunk) {
-                    $db->table('claim_rating_results')->insert($chunk);
+                    $res->table('claim_rating_results')->insert($chunk);
                 }
             });
             $stored += count($rows);

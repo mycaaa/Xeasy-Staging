@@ -16,6 +16,9 @@
                     Activity advance: {{ implode(', ', $policy['activity']['departments']) }}.
                     Super Admin can still enable advances for any employee or department.
                 </div>
+                @if (! empty($notice))
+                    <div class="alert alert-info small">{{ $notice }}</div>
+                @endif
                 @foreach ($sections as $key => $s)
                     <h6 class="mt-3 mb-1">{{ $s['title'] }} <span class="badge {{ count($s['rows']) ? 'bg-warning text-dark' : 'bg-success' }}">{{ count($s['rows']) }}</span></h6>
                     @if (count($s['rows']))
