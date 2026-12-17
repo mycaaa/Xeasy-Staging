@@ -3252,7 +3252,12 @@ class ClaimViewController extends Controller
         }
     }
 
-    /** HOTEL-DUP-01: one entry per hotel (name + address); rows must come name-ordered, newest first within a name. */
+    /**
+     * HOTEL-DUP-01: one entry per hotel. Rows must come name-ordered, newest first within a name. Rows of the same name are
+     * the same hotel when their addresses say the same place in other words ("Pakhowal Rd, Opp Silver Oak Garden" =
+     * "Pakhowal Road, Opp. Silver Oak Garden & Resort, Ludhiana"): most of the shorter address's words (spelling slips
+     * allowed) are in the other. A row without an address joins its name. The fullest address stands for the hotel.
+     */
     public static function distinctHotels(iterable $rows, int $limit = 100): array
     {
         $norm = fn ($v) => preg_replace('/[^A-Z0-9]/', '', strtoupper((string) $v));
@@ -3263,18 +3268,36 @@ class ClaimViewController extends Controller
             if ($n === '') {
                 continue;
             }
-            $a = $norm($r->hotel_address ?? '');
-            $byName[$n] ??= ['name' => $name, 'addr' => []];
-            if ($a === '') {
-                $byName[$n]['blank'] ??= $r;   // joins an addressed entry of the same name, if there is one
+            $byName[$n] ??= ['name' => $name, 'clusters' => [], 'blank' => null];
+            $words = self::addressWords((string) ($r->hotel_address ?? ''));
+            if (! $words) {
+                $byName[$n]['blank'] ??= $r;
                 continue;
             }
-            $byName[$n]['addr'][$a] ??= $r;
+            $hit = null;
+            foreach ($byName[$n]['clusters'] as $i => $c) {
+                foreach ($c['sets'] as $set) {
+                    if (self::sameAddress($words, $set)) {
+                        $hit = $i;
+                        break 2;
+                    }
+                }
+            }
+            if ($hit === null) {
+                $byName[$n]['clusters'][] = ['row' => $r, 'sets' => [$words]];
+            } else {
+                $c = &$byName[$n]['clusters'][$hit];
+                $c['sets'][] = $words;
+                if (mb_strlen(trim((string) $r->hotel_address)) > mb_strlen(trim((string) $c['row']->hotel_address)) + 10) {
+                    $c['row'] = $r;   // the fullest address stands for the hotel
+                }
+                unset($c);
+            }
         }
         $out = [];
         foreach ($byName as $g) {
-            $entries = array_values($g['addr']);
-            if (! $entries && isset($g['blank'])) {
+            $entries = array_map(fn ($c) => $c['row'], $g['clusters']);
+            if (! $entries && $g['blank']) {
                 $entries = [$g['blank']];
             }
             $many = count($entries) > 1;
@@ -3292,6 +3315,40 @@ class ClaimViewController extends Controller
         }
 
         return $out;
+    }
+
+    /** HOTEL-DUP-01: the words of an address that tell the place (filler words and single letters left out). */
+    private static function addressWords(string $a): array
+    {
+        static $skip = ['ROAD', 'RD', 'OPP', 'OPPOSITE', 'NEAR', 'NR', 'BY', 'THE', 'AND', 'OF', 'NO', 'NUMBER', 'BEHIND', 'BESIDE',
+            'INDIA', 'DIST', 'DISTRICT', 'PIN', 'PINCODE', 'STREET', 'ST', 'MARG', 'CHOWK', 'HOTEL', 'LODGE', 'RESORT', 'GARDEN', 'AREA'];
+        $w = preg_split('/[^A-Z0-9]+/', strtoupper($a), -1, PREG_SPLIT_NO_EMPTY);
+        $w = array_filter($w, fn ($x) => strlen($x) > 1 && ! in_array($x, $skip, true) && ! preg_match('/^\d{1,3}$/', $x));
+
+        return array_values(array_unique($w));
+    }
+
+    /** HOTEL-DUP-01: most words of the shorter address appear in the other (one-letter slips in long words allowed). */
+    private static function sameAddress(array $a, array $b): bool
+    {
+        if (count($a) > count($b)) {
+            [$a, $b] = [$b, $a];
+        }
+        if (! $a) {
+            return false;
+        }
+        $hit = 0;
+        foreach ($a as $x) {
+            foreach ($b as $y) {
+                if ($x === $y || (strlen($x) >= 5 && strlen($y) >= 5 && levenshtein($x, $y) <= 1)
+                    || (strlen($x) >= 6 && preg_match('/^\d{6}$/', $x) === 0 && (str_starts_with($y, $x) || str_starts_with($x, $y)))) {
+                    $hit++;
+                    break;
+                }
+            }
+        }
+
+        return $hit / count($a) >= 0.6 && $hit >= min(2, count($a));
     }
 
     public function getHotelsByCity(Request $request)
