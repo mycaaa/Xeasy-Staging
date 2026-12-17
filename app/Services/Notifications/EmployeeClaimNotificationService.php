@@ -38,7 +38,10 @@ class EmployeeClaimNotificationService
         }
         $from = Carbon::now('Asia/Kolkata')->subDays(max(0, (int) config('xeasy_notifications.employee.lookback_days', 2)))->toDateString();
 
-        $this->deductions($yearId, $from, $dryRun, $stats);
+        // DEDUCT-MAIL-OFF-01 (17 Dec 2026, testing point 144): no deduction mails to employees at any stage
+        if (config('xeasy_notifications.employee.deduction_mails', false)) {
+            $this->deductions($yearId, $from, $dryRun, $stats);
+        }
         $this->monthEvents($yearId, $from, $dryRun, $stats);
 
         return $stats;

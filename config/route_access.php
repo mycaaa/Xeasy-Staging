@@ -39,7 +39,7 @@ return [
         ['#^(sentemails|email-send-log)(/|$)#', ['section_notification', 'settings_email_format']],
 
         // ELIG-REPORT-01 / PUNCH-TRACK-01: reports (menu "Reports")
-        ['#^(eligibility-report|punching-change-report|vehicle-rate-gaps|advance-policy-check)(/|$)#', ['section_reports']],
+        ['#^(eligibility-report|punching-change-report|punching-amount-changes|vehicle-rate-gaps|advance-policy-check)(/|$)#', ['section_reports']],
 
         // FOCUS-LOG-01: Focus export log (Finance / Focus export users)
         ['#^focus-export-log$#', ['payment_section', 'settings_focus_export', 'finance', 'section_reports']],

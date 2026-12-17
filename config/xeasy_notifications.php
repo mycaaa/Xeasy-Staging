@@ -54,5 +54,7 @@ return [
         'cron' => env('XEASY_EMPLOYEE_NOTIFICATIONS_CRON', '7 * * * *'),
         // Only events dated within this many days are mailed (no backlog on go-live).
         'lookback_days' => (int) env('XEASY_EMPLOYEE_NOTIFICATIONS_LOOKBACK_DAYS', 2),
+        // DEDUCT-MAIL-OFF-01 (testing point 144): deduction mails (per claim or monthly) are not sent at any stage
+        'deduction_mails' => (bool) env('XEASY_EMPLOYEE_DEDUCTION_MAILS', false),
     ],
 ];
