@@ -169,7 +169,61 @@ class ClaimScoreService
     /** A month whose deadline has not passed yet is open (provisional). */
     public function isOpen(int $m): bool
     {
+        if ($m === self::ALL) {
+            return false;
+        }
+
         return $this->dueDate($m) >= date('Y-m-d');
+    }
+
+    /**
+     * CLAIM-SCORE-ALL-01 (17 Dec 2026, testing point 121): "All months" = the year so far, scored with the same rules as a
+     * month: every month's counts added up (claims, incomplete, late uploads, returns, duplicates, odometer gaps), the
+     * stage stars averaged over the claims, on-time submission = share of the finished months submitted on time.
+     */
+    public const ALL = 0;
+
+    public static function monthName(int $m): string
+    {
+        return $m === self::ALL ? 'All months' : (self::MONTH_NAMES[$m] ?? (string) $m);
+    }
+
+    private function allMonths(array $months): ?array
+    {
+        $n = 0;
+        $sum = ['inc' => 0, 'late' => 0, 'ret' => 0, 'dup' => 0, 'odo' => 0];
+        $stars = ['t1' => [0, 0], 't2' => [0, 0], 't3' => [0, 0]];
+        $onTime = [];
+        foreach ($this->months() as $m) {
+            $x = $months[$m] ?? null;
+            if (! $x || empty($x['n'])) {
+                continue;
+            }
+            $n += $x['n'];
+            foreach ($sum as $k => $v) {
+                $sum[$k] = $v + (int) ($x[$k] ?? 0);
+            }
+            foreach ($stars as $k => [$tot, $w]) {
+                if (isset($x[$k])) {
+                    $stars[$k] = [$tot + $x[$k] * $x['n'], $w + $x['n']];
+                }
+            }
+            if (! $this->isOpen($m) && array_key_exists('onTime', $x) && $x['onTime'] !== null) {
+                $onTime[] = (int) $x['onTime'];
+            }
+        }
+        if ($n === 0) {
+            return null;
+        }
+        $out = ['n' => $n] + $sum;
+        foreach ($stars as $k => [$tot, $w]) {
+            if ($w > 0) {
+                $out[$k] = round($tot / $w, 2);
+            }
+        }
+        $out['onTime'] = $onTime ? array_sum($onTime) / count($onTime) : null;
+
+        return $out;
     }
 
     /** Latest month whose deadline has passed (the default month to show). */
@@ -287,7 +341,8 @@ class ClaimScoreService
 
     private function scoreOne(array $e, int $month, array $S): ?array
     {
-        $x = $e['m'][$month] ?? null;
+        $all = $month === self::ALL;
+        $x = $all ? $this->allMonths($e['m']) : ($e['m'][$month] ?? null);
         if (! $x || empty($x['n'])) {
             return null;
         }
@@ -295,12 +350,16 @@ class ClaimScoreService
         $c = fn ($v) => max(0, min(100, $v));
         $star = fn ($s) => $c(($s - 1) / 4 * 100);
         $open = $this->isOpen($month);
-        $prev = $this->months()[max(0, array_search($month, $this->months(), true) - 1)];
-        $streak = $this->streak($e['m'], $open ? $prev : $month);
+        if ($all) {
+            $streak = $this->streak($e['m'], $this->defaultMonth());
+        } else {
+            $prev = $this->months()[max(0, array_search($month, $this->months(), true) - 1)];
+            $streak = $this->streak($e['m'], $open ? $prev : $month);
+        }
         $mk = [
             't1' => isset($x['t1']) ? $star($x['t1']) : null, 't2' => isset($x['t2']) ? $star($x['t2']) : null,
             't3' => isset($x['t3']) ? $star($x['t3']) : null,
-            't4' => ! $open && array_key_exists('onTime', $x) && $x['onTime'] !== null ? ($x['onTime'] ? 100 : 0) : null,
+            't4' => ! $open && array_key_exists('onTime', $x) && $x['onTime'] !== null ? ($all ? $c($x['onTime'] * 100) : ($x['onTime'] ? 100 : 0)) : null,
             'a3' => $c(100 - $g('ret') / $x['n'] * 100 * 5), 'c1' => $c(100 - $g('inc') * 20),
             'c2' => $c(100 - $g('dup') * 25), 'c3' => $c(100 - $g('odo') * 20), 'c4' => $c(100 - $g('late') * 10), 'c5' => null,
             's1' => $c(min($streak, 6) / 6 * 100),

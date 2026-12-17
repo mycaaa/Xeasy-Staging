@@ -3224,18 +3224,74 @@ class ClaimViewController extends Controller
         try {
             $search = $request->input('search', '');
             $cityId = $request->input('city_id');
-            $query = DB::connection(session('expense_connection'))->table('hotel_list')->select('hid', 'hotel_name', 'hotel_address', 'HotelContact', 'HotelEmail')->orderBy('hotel_name');
+            $query = DB::connection(session('expense_connection'))->table('hotel_list')->select('hid', 'hotel_name', 'hotel_address', 'HotelContact', 'HotelEmail')
+                ->orderBy('hotel_name')->orderByDesc('hid');
             if (!empty($cityId)) {
                 $query->where('ccid', $cityId);
             }
             if (!empty($search)) {
                 $query->where('hotel_name', 'LIKE', "%{$search}%");
             }
-            $hotels = $query->limit(100)->get();
+            // HOTEL-DUP-01 (17 Dec 2026, testing point 132): the old app added a hotel_list row at almost every punch, so one
+            // hotel was listed many times (e.g. 130 rows for one name). Each hotel is now listed once: the same name at the
+            // same address (spaces / commas / case ignored; a row without an address joins the one with it) is one entry,
+            // the newest row standing for it. Same name at different addresses (branches) stays separate, with the address shown.
+            $rows = $query->limit(5000)->get();
+            // the hotel already on the claim is always in the list, so the form opens with it selected
+            $prefill = trim((string) $request->input('prefill', ''));
+            if ($prefill !== '' && empty($search)) {
+                $mine = DB::connection(session('expense_connection'))->table('hotel_list')
+                    ->select('hid', 'hotel_name', 'hotel_address', 'HotelContact', 'HotelEmail')
+                    ->whereRaw('UPPER(TRIM(hotel_name)) = ?', [strtoupper($prefill)])->orderByDesc('hid')->limit(200)->get();
+                $rows = $mine->concat($rows);
+            }
+            $hotels = self::distinctHotels($rows, 100 + ($prefill !== '' ? 10 : 0));
             return response()->json(['success' => true, 'hotels' => $hotels]);
         } catch (\Exception $e) {
             return response()->json(['success' => false, 'message' => 'Error fetching hotels: ' . $e->getMessage()], 500);
         }
+    }
+
+    /** HOTEL-DUP-01: one entry per hotel (name + address); rows must come name-ordered, newest first within a name. */
+    public static function distinctHotels(iterable $rows, int $limit = 100): array
+    {
+        $norm = fn ($v) => preg_replace('/[^A-Z0-9]/', '', strtoupper((string) $v));
+        $byName = [];
+        foreach ($rows as $r) {
+            $name = trim(preg_replace('/\s+/', ' ', (string) $r->hotel_name));
+            $n = $norm($name);
+            if ($n === '') {
+                continue;
+            }
+            $a = $norm($r->hotel_address ?? '');
+            $byName[$n] ??= ['name' => $name, 'addr' => []];
+            if ($a === '') {
+                $byName[$n]['blank'] ??= $r;   // joins an addressed entry of the same name, if there is one
+                continue;
+            }
+            $byName[$n]['addr'][$a] ??= $r;
+        }
+        $out = [];
+        foreach ($byName as $g) {
+            $entries = array_values($g['addr']);
+            if (! $entries && isset($g['blank'])) {
+                $entries = [$g['blank']];
+            }
+            $many = count($entries) > 1;
+            foreach ($entries as $r) {
+                $label = $g['name'];
+                if ($many && trim((string) $r->hotel_address) !== '') {
+                    $label .= ' ('.mb_strimwidth(trim(preg_replace('/\s+/', ' ', (string) $r->hotel_address)), 0, 45, '...').')';
+                }
+                $out[] = ['hid' => $r->hid, 'hotel_name' => $label, 'hotel_address' => $r->hotel_address,
+                    'HotelContact' => $r->HotelContact, 'HotelEmail' => $r->HotelEmail];
+                if (count($out) >= $limit) {
+                    return $out;
+                }
+            }
+        }
+
+        return $out;
     }
 
     public function getHotelsByCity(Request $request)

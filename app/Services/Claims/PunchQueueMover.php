@@ -113,6 +113,15 @@ class PunchQueueMover
                 }
             }
 
+            // GST-READ-01 (17 Dec 2026, testing point 130): a GSTIN read from the bill is checked the same way as one typed in
+            if (isset($data['GSTIN'])) {
+                $chk = \App\Support\Gstin::check((string) $data['GSTIN']);
+                $data['GSTIN'] = $chk['gstin'] !== '' ? $chk['gstin'] : null;
+                if (isset($targetCols['GSTIN_Status'])) {
+                    $data['GSTIN_Status'] = $chk['status'];
+                }
+            }
+
             // OCR-STORE-01 (23 Nov 2026, testing point 5): the bill reader gives no city, so the lodging city (and its
             // tier) is found in the hotel address against the company's city master, as the punch form needs it
             if ($claimId === 1 && isset($targetCols['CityName']) && empty($data['CityName'])) {

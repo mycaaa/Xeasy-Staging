@@ -310,6 +310,8 @@
                             <small class="text-muted">
                                 Allowed: Max 3 Images + 2 PDF files (Total max 5 files)
                             </small>
+                            {{-- BILL-PREVIEW-01 (17 Dec 2026, testing point 135): the chosen bills, each can be opened here before Submit --}}
+                            <div id="uploadFilePreview" class="d-flex flex-wrap gap-2 mt-2"></div>
                         </div>
                         <div class="col-md-6 mb-3">
                             <label for="uploadAmount" class="form-label fw-semibold">
@@ -1162,7 +1164,7 @@ $companyId = session('company_id');
         });
 
         $("#uploadClaimModal").on("show.bs.modal", function() {
-            $("#uploadClaimForm")[0].reset();
+            $("#uploadClaimForm")[0].reset(); if (window.xeasyBillPreview) window.xeasyBillPreview.render([]);
             $("#uploadAmount").val("");
             $("#uploadRemark").val("");
             $("#upload_temp_punch_id").val(0);
@@ -1566,6 +1568,7 @@ $companyId = session('company_id');
             $("#uploadClaimMessage").hide();
             $("#dynamicFields").html("");
             $("#uploadNewFile").val("");
+            if (window.xeasyBillPreview) window.xeasyBillPreview.render([]);   // BILL-PREVIEW-01
             $("#uploadNewFile").prop("disabled", false).removeAttr("required");
             $("#uploadAmount").prop("disabled", false).removeAttr("required");
             // Reset participant arrays
@@ -2441,6 +2444,51 @@ $companyId = session('company_id');
             // Updated lodging validation block handled in submit logic below
         });
 
+        // BILL-PREVIEW-01 (17 Dec 2026, testing point 135): each chosen bill is listed under the file box and opens in a
+        // viewer on this screen (image or PDF) - nothing is downloaded and the form stays as it is. Read-only: the files
+        // are only shown from the browser's own copy (blob URL); nothing is sent until Submit.
+        const xeasyBillPreview = window.xeasyBillPreview = (function () {
+            let urls = [];
+            function esc(t) { return String(t).replace(/[&<>"']/g, function (c) { return {"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]; }); }
+            function clear() { urls.forEach(function (u) { try { URL.revokeObjectURL(u); } catch (e) { } }); urls = []; }
+            function open(i) {
+                const f = (document.getElementById("uploadNewFile").files || [])[i];
+                if (!f || !urls[i]) return;
+                const isPdf = /\.pdf$/i.test(f.name) || f.type === "application/pdf";
+                const body = isPdf
+                    ? '<iframe src="' + urls[i] + '" title="' + esc(f.name) + '" style="width:100%;height:100%;border:0;background:#fff"></iframe>'
+                    : '<img src="' + urls[i] + '" alt="' + esc(f.name) + '" style="max-width:100%;max-height:100%;object-fit:contain">';
+                $("#xeBillViewer").remove();
+                $("body").append(
+                    '<div id="xeBillViewer" role="dialog" aria-modal="true" aria-label="Bill preview" tabindex="-1" style="position:fixed;inset:0;z-index:20000;background:rgba(15,23,42,.82);display:flex;flex-direction:column">' +
+                    '<div style="display:flex;align-items:center;gap:12px;padding:10px 16px;color:#fff"><strong style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(f.name) + '</strong>' +
+                    '<button type="button" class="btn btn-sm btn-light" id="xeBillViewerClose">Close</button></div>' +
+                    '<div style="flex:1;display:flex;align-items:center;justify-content:center;padding:0 16px 16px;min-height:0">' + body + '</div></div>');
+                $("#xeBillViewer").trigger("focus");
+            }
+            function render(files) {
+                clear();
+                const $box = $("#uploadFilePreview").empty();
+                Array.from(files || []).forEach(function (f, i) {
+                    const u = URL.createObjectURL(f); urls[i] = u;
+                    const isImg = /^image\//.test(f.type);
+                    const thumb = isImg
+                        ? '<img src="' + u + '" alt="" style="width:34px;height:34px;object-fit:cover;border-radius:4px">'
+                        : '<i class="ri-file-pdf-2-line fs-4 text-danger"></i>';
+                    $box.append('<button type="button" class="btn btn-sm btn-outline-secondary d-flex align-items-center gap-2 xe-bill-view" data-i="' + i + '" title="View ' + esc(f.name) + '">' +
+                        thumb + '<span class="text-truncate" style="max-width:150px">' + esc(f.name) + '</span><i class="ri-eye-line"></i></button>');
+                });
+            }
+            $(document).on("click", ".xe-bill-view", function () { open(+$(this).data("i")); });
+            $(document).on("click", "#xeBillViewerClose", function () { $("#xeBillViewer").remove(); });
+            $(document).on("click", "#xeBillViewer", function (e) { if (e.target === this) $(this).remove(); });
+            document.addEventListener("keydown", function (e) {
+                if (e.key === "Escape" && document.getElementById("xeBillViewer")) { e.stopImmediatePropagation(); $("#xeBillViewer").remove(); }
+            }, true);
+            return { render: render };
+        })();
+        $(document).on("change", "#uploadNewFile", function () { const el = this; setTimeout(function () { xeasyBillPreview.render(el.files); }, 0); });
+
         $(document).on("change", "#uploadNewFile", function() {
             const claimType = $("#uploadClaimType").val();
             if (!claimType) {
@@ -2916,7 +2964,7 @@ $companyId = session('company_id');
 
                         setTimeout(() => {
                             $("#uploadClaimModal").modal("hide");
-                            $("#uploadClaimForm")[0].reset();
+                            $("#uploadClaimForm")[0].reset(); if (window.xeasyBillPreview) window.xeasyBillPreview.render([]);
                             $("#dynamicFields").html("");
 
                             if (typeof table !== "undefined") {

@@ -37,13 +37,18 @@ class ClaimScoreController extends Controller
     private function month(Request $r, ClaimScoreService $s): int
     {
         $m = (int) $r->query('month', 0);
+        if ($r->query('month') === '0' || $r->query('month') === 'all') {
+            return ClaimScoreService::ALL;   // CLAIM-SCORE-ALL-01
+        }
 
         return in_array($m, $s->months(), true) ? $m : $s->defaultMonth();
     }
 
     private function monthOptions(ClaimScoreService $s): array
     {
-        return array_map(fn ($m) => ['m' => $m, 'label' => ClaimScoreService::MONTH_NAMES[$m].($s->isOpen($m) ? ' (open)' : '')], array_reverse($s->months()));
+        // CLAIM-SCORE-ALL-01 (testing point 121): "All months" first, then the months, latest first
+        return array_merge([['m' => ClaimScoreService::ALL, 'label' => ClaimScoreService::monthName(ClaimScoreService::ALL)]],
+            array_map(fn ($m) => ['m' => $m, 'label' => ClaimScoreService::MONTH_NAMES[$m].($s->isOpen($m) ? ' (open)' : '')], array_reverse($s->months())));
     }
 
     private function common(ClaimScoreService $s, int $month): array
@@ -51,7 +56,7 @@ class ClaimScoreController extends Controller
         $S = $s->settings();
         $levels = array_map(fn ($l) => ['n' => $l[0], 'min' => $S['levels'][$l[0]] ?? $l[1], 'c' => $l[2], 'd' => $l[3]], ClaimScoreService::LEVELS);
 
-        return ['month' => $month, 'monthName' => ClaimScoreService::MONTH_NAMES[$month], 'open' => $s->isOpen($month),
+        return ['month' => $month, 'monthName' => ClaimScoreService::monthName($month), 'open' => $s->isOpen($month),
             'months' => $this->monthOptions($s), 'levels' => $levels, 'minClaims' => $S['min_claims'],
             'pillars' => array_map(fn ($k, $p) => ['k' => $k, 'name' => $p[0], 'w' => $S['weights'][$k] ?? 0, 'c' => $p[2]], array_keys(ClaimScoreService::PILLARS), ClaimScoreService::PILLARS),
             // CLAIM-SCORE-07 (15 Dec 2026): the scoring rules, for the app's "How the score works" (the website reads the constants)
@@ -109,7 +114,7 @@ class ClaimScoreController extends Controller
         }
         $hist = [];
         foreach ($s->months() as $m) {
-            if (array_search($m, $s->months(), true) > array_search($month, $s->months(), true)) {
+            if ($month !== ClaimScoreService::ALL && array_search($m, $s->months(), true) > array_search($month, $s->months(), true)) {
                 break;
             }
             $bb = $s->board($m);
@@ -191,7 +196,7 @@ class ClaimScoreController extends Controller
             }
             $spark = [];
             foreach ($s->months() as $m) {
-                if (array_search($m, $s->months(), true) > array_search($month, $s->months(), true)) {
+                if ($month !== ClaimScoreService::ALL && array_search($m, $s->months(), true) > array_search($month, $s->months(), true)) {
                     break;
                 }
                 $spark[] = $s->board($m)['rows'][$id]['score'] ?? null;
@@ -296,7 +301,7 @@ class ClaimScoreController extends Controller
                 ->where('l.company_id', (int) session('company_id', 1))->orderByDesc('l.id')->limit(15)->get(['l.created_at', 'l.changes', 'u.name'])
             : collect();
 
-        return view('claim-score.settings', ['S' => $s->settings(), 'month' => ClaimScoreService::MONTH_NAMES[$month], 'mix' => $mix,
+        return view('claim-score.settings', ['S' => $s->settings(), 'month' => ClaimScoreService::monthName($month), 'mix' => $mix,
             'top' => array_slice($co, 0, 10), 'avg' => $co ? (int) round(array_sum(array_column($co, 'score')) / count($co)) : 0, 'ranked' => count($co), 'logs' => $logs, 'svc' => $s]);
     }
 

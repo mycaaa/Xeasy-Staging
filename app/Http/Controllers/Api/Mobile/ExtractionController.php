@@ -99,6 +99,11 @@ class ExtractionController extends BaseMobileController
                 } elseif (isset($apiResponse['response']) && is_array($apiResponse['response'])) {
                     $extractedData = $apiResponse['response'];
                 }
+                // DATE-READ-01 (17 Dec 2026, testing point 136): the web and mobile upload screens fill the bill date
+                // from "Bill date", but most readers name it differently ("Bill Date", "Journey Date", "Booked Date",
+                // "Date of Travel", ...), so the date stayed empty. The date the reader found is also given as "Bill date".
+                $extractedData = self::withBillDate($extractedData);
+
                 // OCR-STORE-01 (23 Nov 2026): keep what was read for the punch form (temp_punch), as the old
                 // extract-data.php did; the upload queues it with this id and the punch mover fills the form
                 if ($extractedData && empty($extractedData['temp_punch_id'])) {
@@ -119,6 +124,31 @@ class ExtractionController extends BaseMobileController
         } catch (\Exception $e) {
             return response()->json(['success' => 'false', 'message' => 'API call failed: ' . $e->getMessage()]);
         }
+    }
+
+    /** DATE-READ-01: the reader's own date field, in the order the punch form uses it as the bill date. */
+    public const BILL_DATE_KEYS = ['Bill date', 'Bill Date', 'Journey Date', 'Booked Date', 'Date of Travel', 'Trip_Started_On',
+        'Invoice Date', 'Invoice date', 'Date', 'Booking Date'];
+
+    public static function withBillDate(array $data): array
+    {
+        $date = '';
+        foreach (self::BILL_DATE_KEYS as $k) {
+            $v = $data[$k] ?? null;
+            if (is_scalar($v) && trim((string) $v) !== '') {
+                $date = trim((string) $v);
+                break;
+            }
+        }
+        if ($date !== '') {
+            foreach (['Bill date', 'Bill Date'] as $k) {
+                if (! is_scalar($data[$k] ?? null) || trim((string) $data[$k]) === '') {
+                    $data[$k] = $date;
+                }
+            }
+        }
+
+        return $data;
     }
 
     /**

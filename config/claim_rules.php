@@ -157,12 +157,19 @@ return [
     'late_punch' => [
         'enabled' => env('CLAIM_RULES_LATE_PUNCH', false),
     ],
+    // AUTO-VERIFY-OFF-01 (testing points 124/125): the hourly claims:auto-verify job (marks claims Verified without a
+    // verifier) is off unless switched on here on purpose
+    'auto_verify_scheduled' => (bool) env('CLAIM_RULES_AUTO_VERIFY_SCHEDULED', false),
+
     'cutoff' => [
         // month submit refused after the last submission day of the following month, unless the
         // month has SubPermission = 'Y'. The day comes from Settings > Submission settings
         // (submission_settings.last_submission_day); this value overrides it when set (1-28).
         'enforce_submit' => env('CLAIM_RULES_SUBMISSION_CUTOFF', true),
         'day' => (int) env('CLAIM_RULES_SUBMISSION_CUTOFF_DAY', 0),
+        // OPEN-MONTH-UPLOAD-01 (testing point 137): uploads into a still-Open month are taken after the cut-off;
+        // true = refuse them at the cut-off as well (point 85), unless Finance allowed a late submission
+        'block_uploads' => (bool) env('CLAIM_RULES_CUTOFF_BLOCKS_UPLOADS', false),
     ],
 
     // Lodging cap: amount <= HRIMS per-night limit for the city tier x nights (punch / verifier save).

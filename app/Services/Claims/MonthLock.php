@@ -71,6 +71,13 @@ class MonthLock
         if ($empId <= 0 || $month < 1 || $month > 12 || $yearId <= 0) {
             return null;
         }
+        // OPEN-MONTH-UPLOAD-01 (17 Dec 2026, testing point 137): a month that is still Open for the employee takes
+        // bills (and odometer / DA) after its last submission date too; only a submitted (Closed) month refuses them.
+        // Submitting a late month still needs Finance's late-submission permission (MonthSubmit - unchanged).
+        // CLAIM_RULES_CUTOFF_BLOCKS_UPLOADS=true brings back the point-85 refusal at the last submission date.
+        if (! config('claim_rules.cutoff.block_uploads', false)) {
+            return null;
+        }
         try {
             $sub = DB::connection($conn)->table("y{$yearId}_monthexpensefinal")->where('EmployeeID', $empId)->where('Month', $month)
                 ->where('YearId', $yearId)->value('SubPermission');

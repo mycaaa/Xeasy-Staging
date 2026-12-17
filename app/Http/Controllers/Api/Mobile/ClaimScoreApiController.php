@@ -32,7 +32,8 @@ class ClaimScoreApiController extends BaseMobileController
                 return $this->error('Claim Score is not available yet.');
             }
             $m = (int) $request->input('month', 0);
-            $month = in_array($m, $months, true) ? $m : $s->defaultMonth();
+            // CLAIM-SCORE-ALL-01 (testing point 121): month=0 is "All months" (the app lists it from 'months')
+            $month = ((string) $request->input('month') === '0') ? ClaimScoreService::ALL : (in_array($m, $months, true) ? $m : $s->defaultMonth());
             $web = new ClaimScoreController();
             $isManager = count($s->teamIds($empId, false)) > 0;
 

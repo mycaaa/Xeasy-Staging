@@ -975,7 +975,8 @@
             $sel.empty().append('<option value="">Select Hotel</option>');
             let matchFound = false;
             hotels.forEach(function (hotel) {
-                const isSelected = hotel.hotel_name === prefilledHotel.name ? 'selected' : '';
+                // HOTEL-DUP-01: a hotel with branches is listed as "Name (address)"; the claim keeps the name only
+                const isSelected = !matchFound && prefilledHotel.name && String(hotel.hotel_name).split(' (')[0].trim().toUpperCase() === String(prefilledHotel.name).trim().toUpperCase() ? 'selected' : '';
                 if (isSelected) matchFound = true;
                 $sel.append(`<option value="${hotel.hid}" ${isSelected}>${hotel.hotel_name}</option>`);
             });
@@ -993,7 +994,7 @@
         $.ajax({
             url: '/get-hotels',
             method: 'POST',
-            data: { _token: $('meta[name="csrf-token"]').attr('content') },
+            data: { prefill: prefilledHotel.name || '', _token: $('meta[name="csrf-token"]').attr('content') },
             success: function (response) {
                 buildHotelSelect(response.hotels || []);
             }

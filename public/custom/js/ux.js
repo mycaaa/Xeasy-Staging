@@ -185,3 +185,15 @@
         if (t && t.closest && t.closest('.swal2-container')) { e.stopImmediatePropagation(); }
     }, true);
 })();
+
+/* WHEEL-AMOUNT-01 (17 Dec 2026, testing point 129): with the cursor in a number box (Total Amount, GST rate, amounts),
+ * turning the mouse wheel changed the value - the browser steps a focused number box on wheel. The wheel now scrolls
+ * the page and never changes the value: the box gives up focus for that turn of the wheel. Typing is unaffected. */
+(function () {
+    if (window.__xeWheelGuard) { return; }
+    window.__xeWheelGuard = true;
+    document.addEventListener('wheel', function (e) {
+        var t = e.target;
+        if (t && t.tagName === 'INPUT' && t.type === 'number' && document.activeElement === t) { t.blur(); }
+    }, { passive: true, capture: true });
+})();

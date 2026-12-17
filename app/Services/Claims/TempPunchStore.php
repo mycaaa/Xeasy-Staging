@@ -24,7 +24,10 @@ class TempPunchStore
             'Hotel Contact' => 'hotel_contact', 'Hotel Email' => 'hotel_email', 'Hotel Address' => 'hotel_address', 'Bill date' => 'bill_date',
             'Bill No.' => 'bill_no', 'Arr. date/time' => 'arr_date_time', 'Dept. date/time' => 'dept_date_time', 'Duration' => 'duration',
             'Payment Mode' => 'payment_mode', 'Total Amount' => 'total_amount', 'Remark' => 'remark', 'City' => 'city_category',
-            'Meal Plan' => 'meal_plan', 'GST' => 'gst_tax_rate', 'No. of PAX' => 'no_of_pax'],
+            'Meal Plan' => 'meal_plan', 'GST' => 'gst_tax_rate', 'No. of PAX' => 'no_of_pax',
+            // GST-READ-01 (17 Dec 2026, testing point 130): the lodging reader answers "GST/Tax Rate" and "GST Number"
+            // (never "GST"), so neither ever reached the punch form; gstin needs DB update 0055 (column + field mapping)
+            'GST/Tax Rate' => 'gst_tax_rate', 'GST Number' => 'gstin'],
         2 => ['Passenger' => 'passenger', 'Mode' => 'mode', 'Agent Name' => 'agent_name', 'PNR Number' => 'pnr_number',
             'Flight Name' => 'flight_name', 'Class' => 'class', 'Booking Date' => 'booking_date',
             'Period: (Between Booking & Journey Date)' => 'period', 'Journey from' => 'journey_from', 'Journey Upto' => 'journey_upto',
@@ -143,6 +146,14 @@ class TempPunchStore
         if ($v === '' || strtolower($v) === 'null' || strtolower($v) === 'n/a') {
             return null;
         }
+        if ($col === 'gst_tax_rate') {   // GST-READ-01: "5%", "12 %", "CGST 6% SGST 6%" -> the rate as a number
+            return self::gstRate($v);
+        }
+        if ($col === 'gstin') {          // GST-READ-01: as printed, without spaces; checked when punched
+            $g = strtoupper(preg_replace('/[^0-9A-Za-z]/', '', $v));
+
+            return $g !== '' ? substr($g, 0, 15) : null;
+        }
         if (in_array($col, self::NUMERIC, true) || in_array($type, ['int', 'integer', 'bigint', 'smallint', 'tinyint', 'decimal', 'double', 'float'], true)) {
             $n = preg_replace('/[^0-9.\-]/', '', str_replace(',', '', $v));
 
@@ -158,6 +169,26 @@ class TempPunchStore
         }
 
         return mb_substr($v, 0, 250);
+    }
+
+    /** GST-READ-01: the total GST rate printed on a bill; CGST + SGST halves are added (6% + 6% = 12). */
+    public static function gstRate(string $v): ?string
+    {
+        preg_match_all('/(\d{1,2}(?:\.\d{1,2})?)\s*%/', $v, $m);
+        $rates = array_map('floatval', $m[1] ?? []);
+        if (! $rates && preg_match('/^\s*(\d{1,2}(?:\.\d{1,2})?)\s*$/', $v, $one)) {
+            $rates = [(float) $one[1]];
+        }
+        if (! $rates) {
+            return null;
+        }
+        $hasHalves = preg_match('/cgst|sgst|utgst/i', $v) && count($rates) >= 2;
+        $rate = $hasHalves ? $rates[0] + $rates[1] : $rates[0];
+        if ($rate <= 0 || $rate > 28) {
+            return null;
+        }
+
+        return rtrim(rtrim(number_format($rate, 2, '.', ''), '0'), '.');
     }
 
     /** Indian bills: day first (dd/mm/yyyy, dd-mm-yyyy, 22 Oct 2026); ISO dates as they are. */
