@@ -1320,6 +1320,9 @@ Route::middleware('auth')->group(function () {
     Route::post('/vehicle-rate-gaps/effective', [\App\Http\Controllers\admin\VehicleRateGapsController::class, 'setEffective'])->middleware('role_or_permission:Super Admin|Admin')->name('vehicle.rate.effective');
     Route::get('/punching-change-report', [\App\Http\Controllers\admin\PunchChangeReportController::class, 'index'])->name('punch.change.report');
     Route::get('/punching-change-report/export', [\App\Http\Controllers\admin\PunchChangeReportController::class, 'export'])->name('punch.change.report.export');
+    // AMOUNT-ORIG-01 (testing point 133): claims whose amount was changed at punching
+    Route::get('/punching-amount-changes', [\App\Http\Controllers\admin\PunchChangeReportController::class, 'amounts'])->name('punch.amount.changes');
+    Route::get('/punching-amount-changes/export', [\App\Http\Controllers\admin\PunchChangeReportController::class, 'amountsExport'])->name('punch.amount.changes.export');
 });
 
 // ── Bill to Company (old module) ─────────────────────────────────────────────

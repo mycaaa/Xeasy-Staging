@@ -161,6 +161,10 @@ return [
     // verifier) is off unless switched on here on purpose
     'auto_verify_scheduled' => (bool) env('CLAIM_RULES_AUTO_VERIFY_SCHEDULED', false),
 
+    // AUTO-PUNCH-01 (testing point 134): bill types the upload marks Filled at once (no Data Punching):
+    // 16 Miscellaneous, 42 Team Meeting Expenses, 18 Boarding Pass. Postage / Courier (6) removed 17 Dec 2026.
+    'self_punched_on_upload' => [16, 42, 18],
+
     'cutoff' => [
         // month submit refused after the last submission day of the following month, unless the
         // month has SubPermission = 'Y'. The day comes from Settings > Submission settings

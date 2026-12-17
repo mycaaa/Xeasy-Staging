@@ -742,7 +742,9 @@ class ClaimActionsController extends BaseMobileController
             $filledBy = '';
             $filledDate = '';
 
-            if (in_array($claimId, [16, 42, 18, 6])) {
+            // AUTO-PUNCH-01 (17 Dec 2026, testing point 134): these bill types skip Data Punching (the employee's own entry is
+            // taken as punched). Postage / Courier (6) was in the list and is taken out: its bills go to Data Punching.
+            if (in_array((int) $claimId, array_map('intval', (array) config('claim_rules.self_punched_on_upload', [16, 42, 18])), true)) {
                 $claimStatus = 'Filled';
                 $claimAtStep = 3;
                 $filledBy = $empId;

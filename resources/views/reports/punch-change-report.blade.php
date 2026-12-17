@@ -5,7 +5,8 @@
     <div class="col-md-12 h-100 p-3 mt-5">
         <div class="row card mt-2">
             <div class="col-lg-12 shadow p-3">
-                <h5 class="mb-1">Punching change track</h5>
+                <div class="d-flex justify-content-between align-items-center"><h5 class="mb-1">Punching change track</h5>
+                    <a class="btn btn-sm btn-outline-primary" href="{{ route('punch.amount.changes') }}">Amount changes only</a></div>
                 <p class="text-muted small mb-2">Every field changed while punching a claim, newest first. <b>First punch</b>: the claim's head, bill date, month or amount changed when the detail was first punched. <b>Re-punch</b>: an already punched claim was edited.</p>
                 <form method="get" class="row g-2 mb-2">
                     <div class="col-md-2"><input type="date" name="from" value="{{ $from }}" class="form-control form-control-sm"></div>

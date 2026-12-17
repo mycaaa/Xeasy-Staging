@@ -82,6 +82,14 @@ class PunchChangeTrack
             if ($changes === []) {
                 return 0;
             }
+            // AMOUNT-ORIG-01 (17 Dec 2026, testing point 133): the amount the employee uploaded stays on the claim
+            // (OrigFilledTAmt, kept from the first change on) when punching changes the Filled Amount
+            $oldAmt = $before['claim']['FilledTAmt'] ?? null;
+            if (array_key_exists('FilledTAmt', $after['claim']) && $oldAmt !== null && ! self::same($oldAmt, $after['claim']['FilledTAmt'])
+                && Schema::connection($conn)->hasColumn("y{$yearId}_expenseclaims", 'OrigFilledTAmt')) {
+                DB::connection($conn)->table("y{$yearId}_expenseclaims")->where('ExpId', $expId)
+                    ->update(['OrigFilledTAmt' => DB::raw('COALESCE(OrigFilledTAmt, '.(int) round((float) $oldAmt).')')]);
+            }
             self::ensureTable($conn);
             $user = auth()->user();
             $now = now();
