@@ -18,6 +18,8 @@ class RateClaims extends Command
 
     public function handle(): int
     {
+        // CO-DB-01 (17 Dec 2026): a full-year run (VVNR: 180k claims) needs more than the default 128-256 MB
+        @ini_set('memory_limit', '1024M');
         $co = (int) $this->option('company');
         $conn = \App\Helpers\DatabaseSwitcher::getExpenseConnection($co);
         $year = (int) ($this->option('year') ?: \App\Support\CurrentYear::id($conn));
