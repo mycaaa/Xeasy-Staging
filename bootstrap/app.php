@@ -113,11 +113,17 @@ return Application::configure(basePath: dirname(__DIR__))
             ->withoutOverlapping()
             ->appendOutputTo(storage_path('logs/transfer-notifications.log'));
 
-        // Automated Claim Verification — runs periodically during business hours
-        $schedule->command('claims:auto-verify')
-            ->hourly()
-            ->withoutOverlapping()
-            ->appendOutputTo(storage_path('logs/auto-verify-claims.log'));
+        // Automated Claim Verification.
+        // AUTO-VERIFY-OFF-01 (17 Dec 2026, testing points 124/125): when the scheduler was switched on at go-live (16 Dec) this
+        // hourly job began marking claims Verified with "Standard compliant expense item (auto generated)" - 6,772 VNR
+        // claims in a day, without a verifier, and its caps sent deduction mails for unsubmitted months. It no longer runs
+        // on its own; it runs only when CLAIM_RULES_AUTO_VERIFY_SCHEDULED=true is set on purpose.
+        if (config('claim_rules.auto_verify_scheduled', false)) {
+            $schedule->command('claims:auto-verify')
+                ->hourly()
+                ->withoutOverlapping()
+                ->appendOutputTo(storage_path('logs/auto-verify-claims.log'));
+        }
 
         // ODO-DUP-01: drop odometer claims saved twice for the same trip (unpaid months only)
         // RET-01: archive copy of years that became archived (1st of each month)
