@@ -843,7 +843,7 @@ class EmployeeController extends Controller
                 ]);
             }
             if ($r->successful() && ((string) $r->json('Code') === '300')) {
-                $closeList = $r->json('Close_list', []);
+                $closeList = \App\Support\ZeroDate::cleanRows($r->json('Close_list', [])); // EHOME-DATE-01: no 01/01/1970
                 // Filter strictly to current FY YearId
                 $closeList = array_values(array_filter($closeList, function ($item) use ($yearId) {
                     return !isset($item['YearId']) || (int) $item['YearId'] === (int) $yearId;

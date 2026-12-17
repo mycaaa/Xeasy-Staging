@@ -409,6 +409,7 @@ class ClaimantController extends Controller
             $data = $response->json();
 
             if (!empty($data['Close_list']) && is_array($data['Close_list'])) {
+                $data['Close_list'] = \App\Support\ZeroDate::cleanRows($data['Close_list']); // EHOME-DATE-01: no 01/01/1970
                 $expenseConn = match ((int) $companyId) {
                     11 => 'expense_vvnr',
                     3 => 'expense_nursery',

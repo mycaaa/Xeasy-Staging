@@ -87,7 +87,11 @@ class VerifierClaimantController extends Controller
 
         try {
             $response = \App\Support\LegacyApi::http(30)->get($url);
-            return response()->json($response->json());
+            $data = $response->json();
+            if (is_array($data) && isset($data['Close_list'])) {
+                $data['Close_list'] = \App\Support\ZeroDate::cleanRows($data['Close_list']); // EHOME-DATE-01
+            }
+            return response()->json($data);
         } catch (\Exception $e) {
             return response()->json(['Code' => '500', 'msg' => 'API Error: ' . $e->getMessage(), 'Close_list' => []]);
         }

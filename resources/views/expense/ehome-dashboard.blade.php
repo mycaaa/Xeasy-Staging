@@ -608,19 +608,19 @@
                             $mName = $monthNames[$mNum] ?? $mNum;
                             $rowId = 'closed-' . $mNum . '-' . ($c['id'] ?? '0');
                             $verDate =
-                                ($c['Verified_Date'] ?? '') && ($c['Verified_Date'] ?? '') !== '0000-00-00'
+                                \App\Support\ZeroDate::has($c['Verified_Date'] ?? null)
                                     ? \Carbon\Carbon::parse($c['Verified_Date'] ?? '')->format('d/m/y')
                                     : '—';
                             $appDate =
-                                ($c['Approved_Date'] ?? '') && ($c['Approved_Date'] ?? '') !== '0000-00-00'
+                                \App\Support\ZeroDate::has($c['Approved_Date'] ?? null)
                                     ? \Carbon\Carbon::parse($c['Approved_Date'] ?? '')->format('d/m/y')
                                     : '—';
                             $payDate =
-                                ($c['Fin_PayDate'] ?? '') && ($c['Fin_PayDate'] ?? '') !== '0000-00-00'
+                                \App\Support\ZeroDate::has($c['Fin_PayDate'] ?? null)
                                     ? \Carbon\Carbon::parse($c['Fin_PayDate'] ?? '')->format('d/m/y')
                                     : '—';
                             $rcvDate =
-                                ($c['RecevingDate'] ?? '') && ($c['RecevingDate'] ?? '') !== '0000-00-00'
+                                \App\Support\ZeroDate::has($c['RecevingDate'] ?? null)
                                     ? \Carbon\Carbon::parse($c['RecevingDate'] ?? '')->format('d/m/y')
                                     : '—';
                         @endphp

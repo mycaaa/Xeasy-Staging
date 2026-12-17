@@ -987,7 +987,7 @@ $(document).ready(function () {
                     ? "badge bg-danger-subtle text-danger"
                     : "badge bg-success-subtle text-success");
 
-            const isValidDate = (d) => d && d !== '0000-00-00' && d !== '';
+            const isValidDate = (d) => d && !/^(0000-00-00|1970-01-01|-0001-11-30)/.test(String(d)); // EHOME-DATE-01
             const formatDate = (d) => {
                 if (!isValidDate(d)) return null;
                 const dt = new Date(d);

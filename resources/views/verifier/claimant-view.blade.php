@@ -1048,7 +1048,9 @@ window.MCV = {
 const MN  = ['','Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 const MNF = ['','January','February','March','April','May','June','July','August','September','October','November','December'];
 
-const fd = d => (!d||d==='0000-00-00') ? '—' : (() => {
+// EHOME-DATE-01 (testing point 142): 1970-01-01 is the app feed's "no date"
+const noDate = d => !d || /^(0000-00-00|1970-01-01|-0001-11-30)/.test(String(d));
+const fd = d => noDate(d) ? '—' : (() => {
     const dt = new Date(d);
     return `${String(dt.getDate()).padStart(2,'0')}/${String(dt.getMonth()+1).padStart(2,'0')}/${dt.getFullYear()}`;
 })();
@@ -1194,7 +1196,7 @@ $(document).on('change', '#closedMonthFilter', function() {
 
 /* ═══════════════ PROGRESS STAGE STRIP ═══════════════ */
 function buildStageStepper(it) {
-    const has = d => !!d && d !== '0000-00-00';
+    const has = d => !noDate(d);
     const isVVNR = String(it.ComId) === '11';
     let steps = [
         { label: 'Claimant', done: true, date: it.DateOfSubmit },
@@ -1409,9 +1411,9 @@ function loadDayWise(month, containerId, type) {
                 const financedAmt = item.Finance_Amount || item.FinancedTAmt || item.FinPayAmt;
 
                 const claimDate    = fd(item.BillDate || item.CrDate || item.DateOfSubmit);
-                const verifiedDate = (item.Verified_Date && item.Verified_Date !== '0000-00-00') ? fd(item.Verified_Date) : ((item.VerifyDate && item.VerifyDate !== '0000-00-00') ? fd(item.VerifyDate) : '');
-                const approvedDate = (item.Approved_Date && item.Approved_Date !== '0000-00-00') ? fd(item.Approved_Date) : '';
-                const financeDate  = (item.Fin_AppDate && item.Fin_AppDate !== '0000-00-00') ? fd(item.Fin_AppDate) : '';
+                const verifiedDate = (!noDate(item.Verified_Date)) ? fd(item.Verified_Date) : ((!noDate(item.VerifyDate)) ? fd(item.VerifyDate) : '');
+                const approvedDate = (!noDate(item.Approved_Date)) ? fd(item.Approved_Date) : '';
+                const financeDate  = (!noDate(item.Fin_AppDate)) ? fd(item.Fin_AppDate) : '';
 
                 let detailRows = `<div class="cc-amt-row"><span class="lbl">Claimed:</span> <div><strong class="text-primary">${amt}</strong> <span class="cc-amt-date">(${claimDate})</span></div></div>`;
                 if (verifiedAmt && parseFloat(verifiedAmt) > 0) {
@@ -1587,9 +1589,9 @@ function showDayDetailModal(month, type, totClaim, claimedAmt, verifiedClaim, ve
                 const fnAmt = it.Finance_Amount || it.FinancedTAmt || it.FinPayAmt;
 
                 const cDate = fd(it.BillDate || it.CrDate);
-                const vDate = (it.Verified_Date && it.Verified_Date !== '0000-00-00') ? fd(it.Verified_Date) : '';
-                const aDate = (it.Approved_Date && it.Approved_Date !== '0000-00-00') ? fd(it.Approved_Date) : '';
-                const fDate = (it.Fin_AppDate && it.Fin_AppDate !== '0000-00-00') ? fd(it.Fin_AppDate) : '';
+                const vDate = (!noDate(it.Verified_Date)) ? fd(it.Verified_Date) : '';
+                const aDate = (!noDate(it.Approved_Date)) ? fd(it.Approved_Date) : '';
+                const fDate = (!noDate(it.Fin_AppDate)) ? fd(it.Fin_AppDate) : '';
 
                 const rmk = it.DateEntryRemark || it.Remark || it.Claim_Remark || '—';
                 const vRmk = it.VerifyRemark || it.Verifier_Remark || '';
@@ -1733,9 +1735,9 @@ function openExpenseDetailModal(expId, month, type) {
             const financedVal = data.Finance_Amount || data.FinancedTAmt || data.FinPayAmt;
 
             const claimDate    = fd(data.CrDate || data.DateOfSubmit || data.BillDate);
-            const verifiedDate = (data.Verified_Date && data.Verified_Date !== '0000-00-00') ? fd(data.Verified_Date) : ((data.VerifyDate && data.VerifyDate !== '0000-00-00') ? fd(data.VerifyDate) : '');
-            const approvedDate = (data.Approved_Date && data.Approved_Date !== '0000-00-00') ? fd(data.Approved_Date) : '';
-            const financeDate  = (data.Fin_AppDate && data.Fin_AppDate !== '0000-00-00') ? fd(data.Fin_AppDate) : '';
+            const verifiedDate = (!noDate(data.Verified_Date)) ? fd(data.Verified_Date) : ((!noDate(data.VerifyDate)) ? fd(data.VerifyDate) : '');
+            const approvedDate = (!noDate(data.Approved_Date)) ? fd(data.Approved_Date) : '';
+            const financeDate  = (!noDate(data.Fin_AppDate)) ? fd(data.Fin_AppDate) : '';
 
             // Staggered Key-Value Details Grid (mirrors Flutter view_open_month_single_claim.dart lines 550-650)
             let detailsGridHtml = '';
@@ -2288,7 +2290,7 @@ $(document).on('click', '.courier-btn', function(e) {
     const mn = MNF[parseInt(month)] || ('Month ' + month);
     $('#courierModalTitle').text(`Courier Details — ${mn}`);
 
-    const hasCourierSend = postDate && postDate !== '0000-00-00';
+    const hasCourierSend = !noDate(postDate);
 
     if (hasCourierSend) {
         // Submitted Courier Tracking Details View (mirrors Flutter close_month.dart lines 2600-2680)
@@ -2313,7 +2315,7 @@ $(document).on('click', '.courier-btn', function(e) {
             }
         }
 
-        const isDelivered = recevingDate && recevingDate !== '0000-00-00';
+        const isDelivered = !noDate(recevingDate);
 
         $('#courierBody').html(`
             <div class="p-3 mb-3 rounded-3" style="background:#f0fdf4;border:1px solid #bbf7d0;">
