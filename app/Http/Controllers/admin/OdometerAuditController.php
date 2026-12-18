@@ -27,9 +27,10 @@ class OdometerAuditController extends Controller
         $empText = trim((string) $request->input('emp', ''));
         $empId = null;
         if ($empText !== '') {
-            $empId = (int) DB::connection('hrims')->table('hrm_employee')
-                ->where(fn ($q) => $q->where('EmpCode', ltrim($empText, 'Vv'))->orWhere('EmpCode', $empText))
-                ->when(count($companies) === 1, fn ($q) => $q->where('CompanyId', $companies[0]))->value('EmployeeID') ?: -1;
+            // the exact code first (VVNR codes start with V: V1199); a plain number is a VNR code
+            $find = fn (string $code) => (int) DB::connection('hrims')->table('hrm_employee')->where('EmpCode', $code)
+                ->when(count($companies) === 1, fn ($q) => $q->where('CompanyId', $companies[0]))->orderByDesc('EmployeeID')->value('EmployeeID');
+            $empId = $find(strtoupper($empText)) ?: (ctype_digit($empText) ? 0 : $find(ltrim($empText, 'Vv'))) ?: -1;
         }
         $years = OdometerAudit::years((string) (session('expense_connection') ?: 'expense'), (int) session('year_id'));
 
