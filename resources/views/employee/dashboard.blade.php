@@ -3188,7 +3188,8 @@ $(document).on('click', '.mc-submit-btn', function (e) {
             data: { month: month, ei: '{{ session('employee_id') }}', year_id: '{{ (int) session('year_id') }}', ack_unpunched: ack ? 1 : 0, _token: $('meta[name="csrf-token"]').attr('content') },
             success: function (res) {
                 if (res && String(res.Code) === '101' && res.needs_ack === 'unpunched') {
-                    Swal.fire({ icon: 'warning', title: 'Before you submit', text: res.msg || '', showCancelButton: true, confirmButtonText: 'Submit anyway', cancelButtonText: 'Go back' })
+                    // RESIGN-FINAL-01 (point 156): a resigned employee confirms the final submission
+                    Swal.fire({ icon: 'warning', title: res.final ? 'Final expense submission' : 'Before you submit', text: res.msg || '', showCancelButton: true, confirmButtonText: res.final ? 'Yes, submit final claim' : 'Submit anyway', cancelButtonText: 'Go back' })
                         .then(function (r) { if (r.isConfirmed) { send(true); } else { reset(); } });
                     return;
                 }

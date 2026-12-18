@@ -16,6 +16,8 @@ use Illuminate\Support\Facades\DB;
  *    left out of the claim);
  *  - it is before the last submission day, or the admin allowed a late submission (SubPermission), or the month's
  *    late bills were approved (Late Bill Approval) - that approval is the permission to claim them.
+ * RESIGN-FINAL-01 (18 Dec 2026, point 156): a resigned employee (Peepal R / D) may submit the current and the previous
+ * month at any time ('final' => true); see App\Support\ResignedFinal.
  */
 class MonthSubmit
 {
@@ -24,7 +26,9 @@ class MonthSubmit
     {
         $v = app(ClaimSubmissionValidator::class);
         $start = $v->fyStartYear($yearId, $conn);
-        if ($start > 0 && $month >= 1 && $month <= 12) {
+        // RESIGN-FINAL-01 (point 156): a resigned employee may submit the current and the previous month at any time
+        $final = \App\Support\ResignedFinal::applies($conn, $companyId, $yearId, $empId, $month);
+        if (! $final && $start > 0 && $month >= 1 && $month <= 12) {
             $calYear = $month >= 4 ? $start : $start + 1;
             $end = Carbon::create($calYear, $month, 1, 0, 0, 0, 'Asia/Kolkata')->endOfMonth();
             if (now('Asia/Kolkata')->lessThanOrEqualTo($end)) {
@@ -52,6 +56,9 @@ class MonthSubmit
             }
         }
 
+        if ($final) {
+            return ['allowed' => true, 'reason' => trim('Final submission (resignation). '.($warning ?? '')), 'final' => true];
+        }
         if (self::lateAllowed($conn, $yearId, $empId, $month, $subPermission)) {
             return ['allowed' => true, 'reason' => $warning];
         }

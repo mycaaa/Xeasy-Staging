@@ -986,8 +986,18 @@ class LegacyProxyController extends BaseMobileController
             $relayKey = (string) config('app.internal_api_key', '');
             $isBackendSubmit = $request->input('backend_submit') == '1' && $relayKey !== ''
                 && hash_equals($relayKey, (string) $request->header('X-Xeasy-Internal', ''));
+            // RESIGN-FINAL-01 (point 156): a resigned employee's final submission - current / previous month at any time,
+            // once only (Finance may return the month; then it is Open again), after confirming it is the final one
+            $final = ! $isBackendSubmit && \App\Support\ResignedFinal::applies($conn, (int) $comId, (int) $yearId, $empId, $month);
+            $source = $request->input('source') === 'employee_self_submit' ? 'app' : 'web';
+            if ($final && DB::connection($conn)->table("y{$yearId}_monthexpensefinal")->where('EmployeeID', $empId)->where('Month', $month)
+                ->where('YearId', $yearId)->value('Status') === 'Closed') {
+                \App\Support\ResignedFinal::log('refused', $empId, (int) $comId, (int) $yearId, $month, $source, 'submit again after final submission');
+
+                return response()->json(['Code' => '100', 'msg' => \App\Support\ResignedFinal::LOCKED]);
+            }
             // SUBMIT-BTN-01: late bills approved through Late Bill Approval count as permission for the month
-            $cut = ($isBackendSubmit || \App\Services\ClaimRules\MonthSubmit::lateAllowed($conn, (int) $yearId, $empId, $month, $subPerm)) ? null : \App\Services\ClaimRules\ClaimSubmissionValidator::first(app(\App\Services\ClaimRules\ClaimSubmissionValidator::class)->submissionCutoff((int) $comId, (int) $yearId, (int) $month, $subPerm, $conn));
+            $cut = ($final || $isBackendSubmit || \App\Services\ClaimRules\MonthSubmit::lateAllowed($conn, (int) $yearId, $empId, $month, $subPerm)) ? null : \App\Services\ClaimRules\ClaimSubmissionValidator::first(app(\App\Services\ClaimRules\ClaimSubmissionValidator::class)->submissionCutoff((int) $comId, (int) $yearId, (int) $month, $subPerm, $conn));
             if ($cut !== null) {
                 return response()->json(['Code' => '100', 'msg' => $cut]);
             }
@@ -1010,8 +1020,8 @@ class LegacyProxyController extends BaseMobileController
                     ->where('ClaimId', '!=', 7)->whereColumn('FilledBy', '!=', 'CrBy')
                     ->orderBy('ExpId')->pluck('ExpId')->all();
                 $ids = fn (array $a) => 'Exp Id '.implode(', ', array_slice($a, 0, 8)).(count($a) > 8 ? ' ...' : '');
-                if (($pending || $unchecked) && (string) $request->input('ack_unpunched') !== '1') {
-                    $parts = [];
+                if (($pending || $unchecked || $final) && (string) $request->input('ack_unpunched') !== '1') {
+                    $parts = $final ? [\App\Support\ResignedFinal::CONFIRM] : [];
                     if ($pending) {
                         $parts[] = 'Some of your uploaded bills are still pending for data punching. The claim amount will not include bills that are pending for punching. If you proceed with submission, these bills will not be considered in the current claim. ('.count($pending).' bill(s): '.$ids($pending).')';
                     }
@@ -1019,7 +1029,11 @@ class LegacyProxyController extends BaseMobileController
                         $parts[] = count($unchecked).' punched bill(s) have not been checked by you yet (Pending: OK & Confirm or Deny): '.$ids($unchecked).'. If you proceed, they will be submitted as punched.';
                     }
 
-                    return response()->json(['Code' => '101', 'needs_ack' => 'unpunched', 'pending_count' => count($pending),
+                    if ($final) {
+                        \App\Support\ResignedFinal::log('confirm_shown', $empId, (int) $comId, (int) $yearId, $month, $source);
+                    }
+
+                    return response()->json(['Code' => '101', 'needs_ack' => 'unpunched', 'final' => $final, 'pending_count' => count($pending),
                         'pending_exp_ids' => array_slice($pending, 0, 50), 'unchecked_count' => count($unchecked),
                         'unchecked_exp_ids' => array_slice($unchecked, 0, 50), 'msg' => implode(' ', $parts)]);
                 }
@@ -1029,6 +1043,14 @@ class LegacyProxyController extends BaseMobileController
                 if ($pending) {
                     \Illuminate\Support\Facades\Log::info('Month submitted with bills pending punching', ['emp' => $empId, 'month' => $month, 'year' => $yearId, 'company' => $comId, 'exp_ids' => $pending]);
                 }
+            }
+
+            // RESIGN-FINAL-01: the confirmation also when the punched-bills check is switched off
+            if ($final && (string) $request->input('ack_unpunched') !== '1') {
+                \App\Support\ResignedFinal::log('confirm_shown', $empId, (int) $comId, (int) $yearId, $month, $source);
+
+                return response()->json(['Code' => '101', 'needs_ack' => 'unpunched', 'final' => true, 'pending_count' => 0, 'unchecked_count' => 0,
+                    'msg' => \App\Support\ResignedFinal::CONFIRM]);
             }
 
             $closingMonth = $month;
@@ -1106,6 +1128,15 @@ class LegacyProxyController extends BaseMobileController
 
             // FNF-MAIL-01 (28 Nov 2026, testing point 48): a leaving employee's month - the manager is told at once (F&F)
             \App\Services\Fnf\FnfSubmitNotifier::notify((int) $comId, (int) $yearId, (int) $empId, (int) $closingMonth, (float) $filledAmt);
+
+            if ($final) {
+                if ($why = \App\Support\ResignedFinal::exceptionNote($conn, (int) $comId, (int) $yearId, $closingMonth, $subPerm)) {
+                    \App\Support\ResignedFinal::log('exception', $empId, (int) $comId, (int) $yearId, $closingMonth, $source, $why);
+                }
+                \App\Support\ResignedFinal::log('final_submitted', $empId, (int) $comId, (int) $yearId, $closingMonth, $source, "{$totalClaim} claims, Rs {$filledAmt}");
+
+                return response()->json(['Code' => '300', 'final' => true, 'msg' => 'Final expense claim for the month submitted successfully. No further changes can be made by you.']);
+            }
 
             return response()->json(['Code' => '300', 'msg' => 'Month claim submitted successfully']);
         } catch (\Exception $e) {

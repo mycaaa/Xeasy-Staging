@@ -292,7 +292,8 @@ $(document).ready(function () {
             success: function (res) {
                 // SUBMIT-PENDING-01: bills still pending for punching - submit only after the employee agrees
                 if (res && String(res.Code) === "101" && res.needs_ack === "unpunched") {
-                    ask("Before you submit", res.msg || "", "Submit anyway").then(function (yes) { if (yes) { send(true); } else { $btn.prop("disabled", false).text("Submit"); } });
+                    // RESIGN-FINAL-01 (point 156): a resigned employee confirms the final submission
+                    ask(res.final ? "Final expense submission" : "Before you submit", res.msg || "", res.final ? "Yes, submit final claim" : "Submit anyway").then(function (yes) { if (yes) { send(true); } else { $btn.prop("disabled", false).text("Submit"); } });
                     return;
                 }
                 const ok = res && (String(res.Code) === "300" || res.success === true);
