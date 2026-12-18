@@ -411,6 +411,9 @@ class BtcController extends Controller
         if (! $emp) {
             return response()->json(['success' => false, 'message' => 'Employee not found.'], 422);
         }
+        if (\App\Support\Resigned::blocks((int) $emp->EmployeeID)) {   // RESIGN-REQ-01 (point 157)
+            return response()->json(['success' => false, 'message' => \App\Support\Resigned::MESSAGE], 422);
+        }
         // 8 Dec 2026 (testing point 81): the requester says whether he / she is one of the persons; every declared PAX
         // must then be named - Number of PAX = employees named + guests named (+ the requester when included).
         // The requester is listed among the employees when included and left out when not. Checked on submission;
@@ -657,6 +660,10 @@ class BtcController extends Controller
             'cgst_amount', 'sgst_amount', 'igst_amount', 'other_charges',
             'advance_approved', 'advance_paid_amount', 'advance_refund', 'booking_amount'],
             'nullable|numeric|min:0|max:9999999.99|decimal:0,2'), ['*.max' => 'The amount cannot be more than ₹99,99,999.99.', '*.decimal' => 'Use at most two decimals.']);
+        // RESIGN-REQ-01 (point 157): a resigned employee's saved draft cannot be submitted
+        if ((string) $request->input('action') === 'submit' && \App\Support\Resigned::blocks((int) $c->employee_id)) {
+            return response()->json(['success' => false, 'message' => \App\Support\Resigned::MESSAGE], 422);
+        }
         $this->saveFiles($request, $c);
         try {
             $c = app(BtcWorkflow::class)->act($c, (string) $request->input('action'), $request->except(['_token', 'files', 'file_kinds']), $user);

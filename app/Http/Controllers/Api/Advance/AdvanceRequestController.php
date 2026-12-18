@@ -239,6 +239,10 @@ class AdvanceRequestController extends Controller
         try {
             $userId = $request->input('user_id');
             $data = $request->validated();
+            // RESIGN-REQ-01 (point 157): no new advance request from a resigned employee
+            if (\App\Support\Resigned::blocks($data['request']['req_app_submit_id'] ?? $userId)) {
+                return response()->json(['success' => false, 'message' => \App\Support\Resigned::MESSAGE], 422);
+            }
 
             \Log::info('Validated data received:', $data);
 
@@ -420,6 +424,11 @@ class AdvanceRequestController extends Controller
     {
         try {
             $userId = $request->input('user_id');
+            // RESIGN-REQ-01 (point 157): a resigned employee's request cannot be submitted
+            $owner = \App\Models\AdvanceRequest::whereKey($requestId)->value('req_app_submit_id') ?: $userId;
+            if (\App\Support\Resigned::blocks($owner)) {
+                return response()->json(['success' => false, 'message' => \App\Support\Resigned::MESSAGE], 422);
+            }
             $advanceRequest = $this->submitRequest($requestId, $userId);
 
             // Notify Central Notification Service - Raise action
@@ -519,6 +528,11 @@ class AdvanceRequestController extends Controller
     {
         try {
             $userId = $request->input('user_id');
+            // RESIGN-REQ-01 (point 157): a resigned employee's request cannot be submitted
+            $owner = \App\Models\AdvanceRequest::whereKey($requestId)->value('req_app_submit_id') ?: $userId;
+            if (\App\Support\Resigned::blocks($owner)) {
+                return response()->json(['success' => false, 'message' => \App\Support\Resigned::MESSAGE], 422);
+            }
             $advanceRequest = $this->resubmitRequest($requestId, $userId);
             return $this->jsonSuccess(new AdvanceRequestResource($advanceRequest), 'Advance request resubmitted successfully');
         } catch (Exception $e) {
