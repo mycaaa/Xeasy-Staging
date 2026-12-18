@@ -2897,8 +2897,14 @@ class ClaimViewController extends Controller
         $crby = $request->crby;
         $yearId = session('year_id');
         $expenseConnection = DatabaseSwitcher::getExpenseConnection();
-        $table = ExpenseClaim::tableName($yearId);
         $conn = session('expense_connection') ?: $expenseConnection;
+        // EMP-COMPANY-01: an employee of another company than the session's is read from their own company
+        $scope = \App\Support\EmployeeCompany::scope($crby);
+        if ($scope['cross']) {
+            $conn = $scope['conn'];
+            $yearId = $scope['year'];
+        }
+        $table = ExpenseClaim::tableName($yearId);
         $query = DB::connection($conn)->table($table . ' as ec')
             ->leftJoin('claimtype', 'claimtype.ClaimId', '=', 'ec.ClaimId')
             ->select('ec.ExpId', 'claimtype.ClaimName', 'ec.BillDate', 'ec.CrDate', 'ec.c_verify', 'ec.v_verify', 'ec.FilledOkay', 'ec.FilledTAmt', 'ec.DateEntryRemark', 'ec.ApprTAmt', 'ec.ApprDate', 'ec.ApprTRemark', 'ec.VerifyTAmt', 'ec.VerifyTRemark', 'ec.VerifyDate', DB::raw("CASE WHEN ec.FinancedBy > 0 AND ec.FinancedDate > '2000-01-01' THEN ec.FinancedTAmt ELSE 0 END AS FinancedTAmt"), 'ec.FinancedDate', 'ec.FinancedTRemark', 'ec.App_Odometer', 'ec.Backdate_Odometer_Status', 'ec.ClaimStatus')

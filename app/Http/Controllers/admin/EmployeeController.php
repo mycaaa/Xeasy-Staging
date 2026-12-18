@@ -334,10 +334,17 @@ class EmployeeController extends Controller
 
     public function employee(Request $request, $employeeId)
     {
-        $year_id = session('year_id') ?: (DB::connection(session('expense_connection', 'expense'))->table('financialyear')->where('FromDate', '<=', date('Y-m-d'))->where('Todate', '>=', date('Y-m-d'))->value('YearId') ?: 8);
+        // EMP-COMPANY-01: read from the employee's own company (a VVNR employee opened from a VNR session showed nothing)
+        $scope = \App\Support\EmployeeCompany::scope($employeeId);
+        $empConn = $scope['cross'] ? $scope['conn'] : session('expense_connection');
+        $year_id = $scope['cross'] ? $scope['year']
+            : (session('year_id') ?: (DB::connection(session('expense_connection', 'expense'))->table('financialyear')->where('FromDate', '<=', date('Y-m-d'))->where('Todate', '>=', date('Y-m-d'))->value('YearId') ?: 8));
+        $empCompanyId = $scope['company'];
+        $crossCompany = $scope['cross'];
+        $empCompanyName = match ((int) $empCompanyId) { 11 => 'VVNR', 3 => 'Nursery', default => 'VNR' };
         $claimsTable = "y{$year_id}_expenseclaims";
         $summaryTable = "y{$year_id}_monthexpensefinal";
-        $data = DB::connection(session('expense_connection'))
+        $data = DB::connection($empConn)
             ->table($claimsTable . ' as e')
             ->leftJoin($summaryTable . ' as m', function ($join) {
                 $join
@@ -434,11 +441,15 @@ class EmployeeController extends Controller
             $isDeactivated = in_array(getStsUser($employeeId), ['D', 'R']);
         }
 
-        return view('admin.employee', compact('data', 'employees', 'reporting', 'empInfo', 'isDeactivated', 'year_id'));
+        return view('admin.employee', compact('data', 'employees', 'reporting', 'empInfo', 'isDeactivated', 'year_id', 'empCompanyId', 'crossCompany', 'empCompanyName'));
     }
 
     public function returnClaim(Request $request)
     {
+        // EMP-COMPANY-01: changing actions only in the employee's own company session (the tables below are the session's)
+        if (\App\Support\EmployeeCompany::isCross($request->input('employee_id'))) {
+            return response()->json(['success' => false, 'message' => 'This employee belongs to another company. Switch to that company first.'], 422);
+        }
         $employeeId = $request->input('employee_id');
         $month      = $request->input('month');
         $year_id    = session('year_id');
@@ -485,6 +496,10 @@ class EmployeeController extends Controller
 
     public function toggleAllowSubmit(Request $request)
     {
+        // EMP-COMPANY-01: changing actions only in the employee's own company session (the tables below are the session's)
+        if (\App\Support\EmployeeCompany::isCross($request->input('employee_id'))) {
+            return response()->json(['success' => false, 'message' => 'This employee belongs to another company. Switch to that company first.'], 422);
+        }
         $employeeId = $request->input('employee_id');
         $month = $request->input('month');
         $year_id = session('year_id');
@@ -520,6 +535,10 @@ class EmployeeController extends Controller
             'month' => 'required|integer|between:1,12',
         ]);
 
+        // EMP-COMPANY-01: changing actions only in the employee's own company session (the tables below are the session's)
+        if (\App\Support\EmployeeCompany::isCross($request->input('employee_id'))) {
+            return response()->json(['success' => false, 'message' => 'This employee belongs to another company. Switch to that company first.'], 422);
+        }
         $employeeId = $request->input('employee_id');
         $month = $request->input('month');
         $yearId = session('year_id');

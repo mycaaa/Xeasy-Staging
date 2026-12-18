@@ -240,6 +240,13 @@
                         </div>
                          --}}
                         <div class="card-body">
+                            @if ($crossCompany ?? false)
+                                {{-- EMP-COMPANY-01 --}}
+                                <div class="alert alert-info py-2 px-3 mb-2" style="font-size:12px;">
+                                    <i class="ri-information-line me-1"></i>This employee belongs to <b>{{ $empCompanyName }}</b>; the months below are from {{ $empCompanyName }}.
+                                    To return a month, allow submission or submit from the back end, switch to {{ $empCompanyName }} first.
+                                </div>
+                            @endif
                             <div class="table-responsive">
                                 <table class="table nowrap dt-responsive table-hover table-bordered align-middle"
                                     style="width:100%">
@@ -302,14 +309,14 @@
                                                             data-employee-id="{{ $row->EmployeeID }}"
                                                             data-month="{{ $row->ClaimMonth }}"
                                                             data-year-id="{{ $year_id ?? session('year_id', '') }}"
-                                                            data-company-id="{{ session('company_id') }}">
+                                                            data-company-id="{{ $empCompanyId ?? session('company_id') }}">
                                                             <i class="ri-home-4-line"></i> E-Home
                                                         </a>
                                                     </td>
                                                     <td class="text-center">
                                                         @php
                                                             $returnDisabled =
-                                                                $row->ApprCount > 0 || $row->FinanceCount > 0;
+                                                                $row->ApprCount > 0 || $row->FinanceCount > 0 || ($crossCompany ?? false);
                                                         @endphp
                                                         <button type="button"
                                                             class="badge border-0 return-claim-btn {{ $returnDisabled ? 'bg-secondary-subtle text-secondary' : 'bg-warning-subtle text-warning' }}"
@@ -353,7 +360,7 @@
                                                         </div>
                                                     </td>
                                                     <td class="text-center">
-                                                        @if(($isDeactivated ?? false) && ($row->Status === 'Open'))
+                                                        @if(($isDeactivated ?? false) && ($row->Status === 'Open') && ! ($crossCompany ?? false))
                                                             <button type="button"
                                                                 class="btn btn-sm btn-primary backend-submit-btn"
                                                                 data-employee-id="{{ $row->EmployeeID }}"
