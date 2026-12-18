@@ -127,11 +127,11 @@ $(function () {
     function comments(d) {
         const c = d.case, list = [];
         if (c.request_remarks) list.push({at: (d.review || {}).raised_at, by: (d.review || {}).raised_by + ' (requester)', text: c.request_remarks});
-        (d.logs || []).forEach(x => { if (x.remark) list.push({at: x.at, by: x.by, text: x.remark}); });
+        (d.can_history ? (d.logs || []) : (d.remarks || [])).forEach(x => { if (x.remark) list.push({at: x.at, by: x.by, text: x.remark}); });   // BTC-HIST-01
         return list.length ? `<div class="rv-card"><div class="rv-in">${list.reverse().map(x => `<div class="rv-log"><div class="t">${esc(x.at || '')} · ${esc(x.by || '')}</div>${esc(x.text)}</div>`).join('')}</div></div>`
             : '<div class="text-muted small p-2">No comments yet.</div>';
     }
-    function commentCount(d) { return (d.case.request_remarks ? 1 : 0) + (d.logs || []).filter(x => x.remark).length; }
+    function commentCount(d) { return (d.case.request_remarks ? 1 : 0) + (d.can_history ? (d.logs || []) : (d.remarks || [])).filter(x => x.remark).length; }
     function show(which) {
         $('#btcReviewModal .rv-tabs button').removeClass('active').filter(`[data-rv="${which}"]`).addClass('active');
         $('#btcRvBody').html({details, docs, history, comments}[which](data));
@@ -156,6 +156,7 @@ $(function () {
             $('#btcRvTitle').text(d.case.case_no);
             $('#btcRvStatus').text(d.case.status === 'class_approval' ? 'Pending with manager (higher class)' : (d.case.status === 'pending_manager' ? 'Pending with manager' : d.status_label));
             $('#btcRvDocN').text((d.files || []).length); $('#btcRvComN').text(commentCount(d));
+            $('#btcReviewModal [data-rv="history"]').toggle(!!d.can_history);   // BTC-HIST-01: Super Admin only
             $('#btcRvFoot').html(footer(d));
             show('details');
         }).fail(x => $('#btcRvBody').html('<div class="text-danger small p-3">' + esc((x.responseJSON && x.responseJSON.message) || 'Could not load the request.') + '</div>'));

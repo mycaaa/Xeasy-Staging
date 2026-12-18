@@ -627,7 +627,8 @@ $(function () {
                 <div class="mb-2"><p class="btc-label">Files</p>${files}</div>
                 <div class="mb-2">${acts || '<span class="text-muted small">No step for you at this stage.</span>'}</div>
                 <form id="btcActForm" class="row g-2 mb-3" style="display:none" enctype="multipart/form-data"></form>
-                <p class="btc-label">History</p>${logs}`;
+                ${d.can_history ? `<p class="btc-label">History</p>${logs}`
+                    : ((d.remarks || []).length ? `<p class="btc-label">Remarks</p>${d.remarks.map(r => `<div class="small mb-1"><span class="text-muted">${esc(r.at)} · ${esc(r.by || '')} · ${esc(String(r.action).replace(/_/g, ' '))}</span><br>${esc(r.remark)}</div>`).join('')}` : '')}`;
             // point 96 part B (15 Dec 2026): the Punch Screen workspace when the bill is to be punched by Finance
             WS_MODE = SHOW_FLOW && c.status === 'bill_submitted' && (d.actions || []).includes('confirm_extraction');
             WS_ENT = Number(c.company_id) === 11 ? 'VVNR' : 'VNR'; WS_LEDOPT = d.ledger_options || {}; WS_ALLOC = Object.assign({}, (d.punch || {}).alloc || {});
@@ -644,7 +645,7 @@ $(function () {
                             <li class="nav-item"><button type="button" class="nav-link active" data-bs-toggle="tab" data-bs-target="#wsTabPunch">Invoice Punching</button></li>
                             <li class="nav-item"><button type="button" class="nav-link" data-bs-toggle="tab" data-bs-target="#wsTabAcc">Accounting Details</button></li>
                             <li class="nav-item"><button type="button" class="nav-link" data-bs-toggle="tab" data-bs-target="#wsTabReq">Request Details</button></li>
-                            <li class="nav-item"><button type="button" class="nav-link" data-bs-toggle="tab" data-bs-target="#wsTabHist">History</button></li>
+                            ${d.can_history ? `<li class="nav-item"><button type="button" class="nav-link" data-bs-toggle="tab" data-bs-target="#wsTabHist">History</button></li>` : ''}
                         </ul>
                         <div class="btc-ws-scroll"><form id="btcActForm" class="tab-content" enctype="multipart/form-data"></form></div>
                     </div>

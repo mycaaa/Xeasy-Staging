@@ -13,6 +13,10 @@ use Illuminate\Support\Facades\Storage;
 /** BTC-01: Bill To Company process screens and actions (config/btc.php, App\Services\Btc\BtcWorkflow). */
 class BtcController extends Controller
 {
+    /** BTC-HIST-01: actions whose remark is addressed to the requester (kept visible when the history is not). */
+    private const REQUESTER_REMARK_ACTIONS = ['return', 'manager_return', 'fin_return', 'manager_reject', 'class_reject', 'fin_reject',
+        'adv_fin_reject', 'cancel', 'cancel_booking', 'hold'];
+
     /** Queue tabs: key => [label, statuses, who sees it] */
     private function tabs(): array
     {
@@ -536,8 +540,15 @@ class BtcController extends Controller
             'journal' => $c->finance_at ? \App\Services\Btc\BtcLedger::journal($c) : [],
             'dims' => array_intersect(['focus_entry'], BtcWorkflow::allowed($c, $user)) ? \App\Services\Btc\BtcLedger::dimensions($c) : null,
             'files' => $c->files->map(fn ($f) => ['id' => $f->id, 'kind' => $f->kind, 'name' => $f->file_name, 'url' => route('btc.file', $f->id)]),
-            'logs' => $c->logs->map(fn ($l) => ['at' => optional($l->created_at)->format('d/m/Y H:i'), 'by' => $l->user_name, 'action' => $l->action,
-                'from' => config("btc.statuses.{$l->from_status}", $l->from_status), 'to' => config("btc.statuses.{$l->to_status}", $l->to_status), 'remark' => $l->remark]),
+            // BTC-HIST-01 (18 Dec 2026, point 151): the full history (status changes, internal remarks, audit trail) goes to
+            // Super Admin only, on the web and in the app (the app reads this same answer); others see status and stages
+            'can_history' => $canHistory = isSuperAdmin($user),
+            'logs' => $canHistory ? $c->logs->map(fn ($l) => ['at' => optional($l->created_at)->format('d/m/Y H:i'), 'by' => $l->user_name, 'action' => $l->action,
+                'from' => config("btc.statuses.{$l->from_status}", $l->from_status), 'to' => config("btc.statuses.{$l->to_status}", $l->to_status), 'remark' => $l->remark]) : [],
+            // the remark given when the request was sent back, rejected, held or cancelled stays visible to everyone who can
+            // open the request (the requester needs it to correct and resubmit); no other history
+            'remarks' => $c->logs->filter(fn ($l) => trim((string) $l->remark) !== '' && in_array($l->action, self::REQUESTER_REMARK_ACTIONS, true))
+                ->map(fn ($l) => ['at' => optional($l->created_at)->format('d/m/Y H:i'), 'by' => $l->user_name, 'action' => $l->action, 'remark' => $l->remark])->values(),
             'default_ledger' => config("btc.focus.expense_ledgers.{$c->category}"),
             'focus_pax' => \App\Services\Btc\BtcFocusExport::pax($c),   // BTC-FOCUS-02
             // point 96 section 20: the ledger / sub-ledger pairs Finance chooses from (Focus ledgers, BTC Settings)

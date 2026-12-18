@@ -54,7 +54,7 @@ class BtcApiController extends BaseMobileController
                     $d['files'] = collect($d['files'] ?? [])->map(fn ($f) => ['kind' => $f['kind'], 'name' => $f['name']])->all();   // files open on the web
 
                     return $this->ok(['data' => array_intersect_key($d, array_flip(['case', 'status_label', 'category_label', 'route_label', 'manager', 'dept_approver',
-                        'pending', 'actions', 'files', 'logs', 'advance', 'pending_with', 'stages', 'payments', 'exceptions']))]);
+                        'pending', 'actions', 'files', 'logs', 'can_history', 'remarks', 'advance', 'pending_with', 'stages', 'payments', 'exceptions']))]);
                 case 'act':
                     $action = (string) $request->input('action');
                     if (! in_array($action, self::APP_ACTIONS, true)) {
