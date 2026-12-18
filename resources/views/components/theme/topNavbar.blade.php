@@ -597,7 +597,7 @@
         <div class="offcanvas-body p-2">
             @forelse ($helpHere ?? [] as $v)
                 @if ($v['ready'])
-                    <button type="button" class="btn btn-light w-100 text-start mb-2 p-2 d-flex gap-2 align-items-start help-video-open" data-video="{{ $v['id'] }}" data-url="{{ $v['url'] }}" data-title="{{ $v['title'] }}">
+                    <button type="button" class="btn btn-light w-100 text-start mb-2 p-2 d-flex gap-2 align-items-start help-video-open" data-video="{{ $v['id'] }}" data-url="{{ $v['url'] }}" data-poster="{{ $v['poster'] ?? '' }}" data-title="{{ $v['title'] }}">
                         <i class="ri-play-circle-line fs-22 text-primary"></i>
                         <span><span class="d-block fw-semibold small">{{ $v['title'] }}</span><span class="d-block small text-muted">{{ $v['summary'] }}</span></span>
                     </button>

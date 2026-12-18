@@ -29,7 +29,7 @@
                                         <div class="col-sm-6 col-lg-4 col-xxl-3">
                                             <div class="border rounded h-100 d-flex flex-column">
                                                 @if ($v['ready'])
-                                                    <button type="button" class="btn p-0 border-0 position-relative help-video-open" data-video="{{ $v['id'] }}" data-url="{{ $v['url'] }}" data-title="{{ $v['title'] }}" aria-label="Play: {{ $v['title'] }}">
+                                                    <button type="button" class="btn p-0 border-0 position-relative help-video-open" data-video="{{ $v['id'] }}" data-url="{{ $v['url'] }}" data-poster="{{ $v['poster'] ?? '' }}" data-title="{{ $v['title'] }}" aria-label="Play: {{ $v['title'] }}">
                                                         @if ($v['poster'])
                                                             <img src="{{ $v['poster'] }}" alt="" class="w-100 rounded-top" style="aspect-ratio:16/9;object-fit:cover" loading="lazy">
                                                         @else
