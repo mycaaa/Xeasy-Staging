@@ -28,7 +28,9 @@ class ClaimActionsController extends BaseMobileController
         $billDate = $request->input('Billdate', '');
         $daType = $request->input('DAtype', '');
         $daAmt = $request->input('DAamt', '');
-        $daRemark = $request->input('DArmk', '');
+        // DA-REMARK-01 (18 Dec 2026): an empty remark arrives as null (empty strings are turned into null), and the
+        // Remark / DateEntryRemark columns do not accept null - 22 DA saves from the app failed on 16-18 Dec
+        $daRemark = trim((string) ($request->input('DArmk') ?? ''));
         $img1Offline = trim($request->input('Img1_offline', ''));
         $offlineExpId = trim($request->input('offline_exp_id', ''));
 
