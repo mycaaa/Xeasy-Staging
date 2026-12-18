@@ -32,6 +32,25 @@ class OdoManualPunch
     }
 
     /**
+     * ODO-PUNCH-CONN-01 (18 Dec 2026, point 154, decision 'b'): the app saves through its own connection
+     * ('mobile_expense', 'mobile_expense_vvnr') - the same databases as 'expense' / 'expense_vvnr' - and its rows
+     * were recorded under that name, so the screen and the verification hold (which look for 'expense') never
+     * found them. New rows are recorded under the web name; existing rows are read under either name.
+     */
+    public static function canon(string $conn): string
+    {
+        return str_starts_with($conn, 'mobile_') ? substr($conn, 7) : $conn;
+    }
+
+    /** @return string[] both names of the same database */
+    public static function names(string $conn): array
+    {
+        $c = self::canon($conn);
+
+        return [$c, 'mobile_'.$c];
+    }
+
+    /**
      * After the employee saves the closing reading: compare with what the system read from the photos.
      * Returns true when the claim was sent to the punching team.
      */
@@ -62,8 +81,9 @@ class OdoManualPunch
                 }
             }
             $db = DB::connection(self::home());
-            $key = ['conn' => $conn, 'year_id' => $yearId, 'exp_id' => $expId];
-            $row = $db->table('odo_manual_readings')->where($key)->first();
+            $key = ['conn' => self::canon($conn), 'year_id' => $yearId, 'exp_id' => $expId];
+            $row = $db->table('odo_manual_readings')->whereIn('conn', self::names($conn))->where('year_id', $yearId)->where('exp_id', $expId)
+                ->orderByRaw('conn = ? desc', [self::canon($conn)])->first();
             if (! $reasons) {
                 // read by the system and not changed: nothing to punch (an earlier pending entry is closed)
                 if ($row && $row->status === 'pending') {
@@ -97,7 +117,7 @@ class OdoManualPunch
             return [];
         }
 
-        return DB::connection(self::home())->table('odo_manual_readings')->where('conn', $conn)->where('year_id', $yearId)
+        return DB::connection(self::home())->table('odo_manual_readings')->whereIn('conn', self::names($conn))->where('year_id', $yearId)
             ->whereIn('exp_id', array_map('intval', $expIds))->where('status', 'pending')->pluck('exp_id')->map(fn ($v) => (int) $v)->all();
     }
 }
