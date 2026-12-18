@@ -19,7 +19,17 @@ class EmployeePhoto
             return asset('custom/no_user.png');
         }
 
-        return config('app.employee_photo_base').'/'.((int) $hrCompanyId ?: 1).'/'.rawurlencode($code).'.jpg';
+        $company = (int) $hrCompanyId ?: 1;
+        // PHOTO-SIGN-01 (point 150): HRIMS keeps /file-view behind its own login since its audit fix M-09, so the photo is
+        // fetched through HRIMS's signed photo link: sig = HMAC-SHA256("photo|<company>|<code>", shared key). The key
+        // never appears in the link.
+        $signed = (string) config('app.employee_photo_signed_url');
+        $key = (string) config('app.employee_photo_key');
+        if ($signed !== '' && $key !== '') {
+            return $signed.'?'.http_build_query(['cid' => $company, 'ec' => $code, 'sig' => hash_hmac('sha256', "photo|{$company}|{$code}", $key)]);
+        }
+
+        return config('app.employee_photo_base').'/'.$company.'/'.rawurlencode($code).'.jpg';
     }
 
     /** HR company of an employee (hrm_employee.CompanyId), null when unknown. */

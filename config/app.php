@@ -65,6 +65,11 @@ return [
 
     // DASH-DUP-01: where employee photos are read from (the HR portal); a test host can point at its own copy
     'employee_photo_base' => rtrim(env('EMPLOYEE_PHOTO_BASE', 'https://vnrseeds.co.in/file-view/Employee_Image'), '/'),
+    // PHOTO-SIGN-01 (18 Dec 2026, point 150 option b): HRIMS serves employee photos to Xeasy through a link signed with a
+    // key shared by the two servers (like the Eligibility pages). Both values are set in .env by the administrator; while
+    // either is empty the old address above is used.
+    'employee_photo_signed_url' => rtrim((string) env('EMPLOYEE_PHOTO_SIGNED_URL', ''), '/'),
+    'employee_photo_key' => (string) env('EMPLOYEE_PHOTO_KEY', ''),
 
     /*
     |--------------------------------------------------------------------------
