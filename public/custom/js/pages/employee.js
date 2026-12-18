@@ -230,7 +230,73 @@ $(document).ready(function () {
             return;
         }
 
-        const rowsHtml = claimsToRender
+        // EMP-CLAIMS-GRP-01 (18 Dec 2026, point 148): one section per claim group (Travel, Activity, ...) with a subtotal
+        // of each stage and a grand total; a stage's amount counts only claims that have reached that stage
+        const groups = [];
+        const byKey = {};
+        claimsToRender.forEach((claim) => {
+            const key = String(claim.cgId || "0");
+            if (!byKey[key]) {
+                byKey[key] = { id: Number(claim.cgId || 999), code: claim.cgCode || "", name: claim.cgName || "Other", claims: [] };
+                groups.push(byKey[key]);
+            }
+            byKey[key].claims.push(claim);
+        });
+        groups.sort((a, b) => a.id - b.id);
+        const rowsHtml = groups.map((g) => sectionHead(g) + rowsFor(g.claims) + subtotalRow(g.claims, "Subtotal " + groupLabel(g))).join("")
+            + (groups.length > 1 ? subtotalRow(claimsToRender, "Grand total", true) : "");
+
+        $emptyState.addClass("d-none");
+        $tableBody.html(rowsHtml);
+    }
+
+    function groupLabel(g) {
+        return g.code ? `${g.name} (${g.code})` : g.name;
+    }
+
+    function stageDone(date) {
+        return !!date && date !== "0000-00-00" && !String(date).startsWith("1970-01-01") && !String(date).startsWith("0000");
+    }
+
+    function stageTotals(claims) {
+        const t = { n: claims.length, filled: 0, ver: 0, verN: 0, appr: 0, apprN: 0, fin: 0, finN: 0 };
+        claims.forEach((c) => {
+            t.filled += Number(c.FilledTAmt || 0);
+            if (stageDone(c.VerifyDate)) { t.ver += Number(c.VerifyTAmt || 0); t.verN++; }
+            if (stageDone(c.ApprDate)) { t.appr += Number(c.ApprTAmt || 0); t.apprN++; }
+            if (stageDone(c.FinancedDate) && Number(c.FinancedTAmt || 0) > 0) { t.fin += Number(c.FinancedTAmt || 0); t.finN++; }
+        });
+        return t;
+    }
+
+    function stageCell(amount, done, total) {
+        if (!done) {
+            return '<td class="text-end text-muted" title="No claim has reached this stage yet">—</td>';
+        }
+        return `<td class="text-end"><b>${formatAmount(amount)}</b>${done < total ? `<div class="text-muted" style="font-size:10px">${done}/${total} claims</div>` : ""}</td>`;
+    }
+
+    function sectionHead(g) {
+        return `<tr class="table-light"><td colspan="23" class="fw-bold" style="color:#1e3a5f">${safeText(groupLabel(g))} <span class="text-muted fw-normal">· ${g.claims.length} claim${g.claims.length === 1 ? "" : "s"}</span></td></tr>`;
+    }
+
+    function subtotalRow(claims, label, grand = false) {
+        const t = stageTotals(claims);
+        return `<tr class="${grand ? "table-primary" : "table-secondary"}">
+            <td colspan="5" class="fw-bold">${safeText(label)}</td>
+            <td class="text-end"><b>${formatAmount(t.filled)}</b></td>
+            <td colspan="4"></td>
+            ${stageCell(t.ver, t.verN, t.n)}
+            <td colspan="2"></td>
+            ${stageCell(t.appr, t.apprN, t.n)}
+            <td colspan="2"></td>
+            ${stageCell(t.fin, t.finN, t.n)}
+            <td colspan="6"></td>
+        </tr>`;
+    }
+
+    function rowsFor(list) {
+        return list
             .map(
                 (claim, index) => `
     <tr class="${Number(claim.FilledOkay) === 2 ? 'table-danger' : (claim.c_verify !== 'Y' && claim.c_verify !== '1' ? '' : '')}">
@@ -345,9 +411,6 @@ $(document).ready(function () {
     `
             )
             .join("");
-
-        $emptyState.addClass("d-none");
-        $tableBody.html(rowsHtml);
     }
 
     function makeRemarkInput(value) {
@@ -403,7 +466,7 @@ $(document).ready(function () {
             parts.push(`Month: ${monthName}`);
         }
         parts.push(`Total Claims: ${total}`);
-        $meta.text(parts.join(" Â· "));
+        $meta.text(parts.join(" · "));
     }
 
     $statusFilter.on("change", function () {

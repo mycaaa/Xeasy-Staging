@@ -2907,7 +2907,8 @@ class ClaimViewController extends Controller
         $table = ExpenseClaim::tableName($yearId);
         $query = DB::connection($conn)->table($table . ' as ec')
             ->leftJoin('claimtype', 'claimtype.ClaimId', '=', 'ec.ClaimId')
-            ->select('ec.ExpId', 'claimtype.ClaimName', 'ec.BillDate', 'ec.CrDate', 'ec.c_verify', 'ec.v_verify', 'ec.FilledOkay', 'ec.FilledTAmt', 'ec.DateEntryRemark', 'ec.ApprTAmt', 'ec.ApprDate', 'ec.ApprTRemark', 'ec.VerifyTAmt', 'ec.VerifyTRemark', 'ec.VerifyDate', DB::raw("CASE WHEN ec.FinancedBy > 0 AND ec.FinancedDate > '2000-01-01' THEN ec.FinancedTAmt ELSE 0 END AS FinancedTAmt"), 'ec.FinancedDate', 'ec.FinancedTRemark', 'ec.App_Odometer', 'ec.Backdate_Odometer_Status', 'ec.ClaimStatus')
+            ->leftJoin('claimgroup as cg', 'cg.cgId', '=', 'claimtype.cgId')   // EMP-CLAIMS-GRP-01 (point 148): Travel / Activity
+            ->select('ec.ExpId', 'claimtype.ClaimName', 'claimtype.cgId', 'cg.cgCode', 'cg.cgName', 'ec.BillDate', 'ec.CrDate', 'ec.c_verify', 'ec.v_verify', 'ec.FilledOkay', 'ec.FilledTAmt', 'ec.DateEntryRemark', 'ec.ApprTAmt', 'ec.ApprDate', 'ec.ApprTRemark', 'ec.VerifyTAmt', 'ec.VerifyTRemark', 'ec.VerifyDate', DB::raw("CASE WHEN ec.FinancedBy > 0 AND ec.FinancedDate > '2000-01-01' THEN ec.FinancedTAmt ELSE 0 END AS FinancedTAmt"), 'ec.FinancedDate', 'ec.FinancedTRemark', 'ec.App_Odometer', 'ec.Backdate_Odometer_Status', 'ec.ClaimStatus')
             ->where('ec.CrBy', $crby)
             ->where('ec.ClaimStatus', '!=', 'Deactivate');
         if (!empty($month)) {
