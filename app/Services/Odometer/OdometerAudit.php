@@ -16,7 +16,7 @@ use Illuminate\Support\Facades\Schema;
  *   same_photo_file    the same stored photo file on two claims                                    High
  *   overlap            km range overlapping the previous trip of the employee on the same vehicle  Medium
  *   sequence           opening below the previous closing (not overlapping) or > SEQ_JUMP km above Medium
- *   ocr_mismatch       the reading read from the photo differs from the one claimed (> OCR_TOLERANCE km) Medium
+ *   ocr_mismatch       the reading read from the photo differs from the one claimed (> OCR_TOLERANCE km) Low
  *
  * Phase 2 (photo content: the same picture under another file name, edited copies, the capture date in the photo)
  * needs a fingerprint of every photo and runs as a background job.
@@ -25,7 +25,7 @@ class OdometerAudit
 {
     public const SEQ_JUMP = 1000;
 
-    public const OCR_TOLERANCE = 5;
+    public const OCR_TOLERANCE = 20;   // employees correct misread photos every day; only bigger gaps are listed
 
     public const MIN_READING = 100;
 
@@ -48,7 +48,7 @@ class OdometerAudit
     {
         $want = fn (string $t) => ! $type || $type === $t;
         $out = [];
-        $keys = [];   // company => [o|c => [[ExpId, CrBy, date], ...]] (duplicate readings)
+        $bases = [];
         foreach ($companies as $co) {
             $yearId = (int) ($years[$co] ?? 0);
             if (! ($base = self::base($co, $yearId))) {
@@ -83,10 +83,14 @@ class OdometerAudit
             }
 
             if ($want('duplicate_reading')) {
-                foreach ($db->select("SELECT x.o, x.c, GROUP_CONCAT(CONCAT(x.ExpId, ':', x.CrBy, ':', DATE(x.BillDate)) SEPARATOR ',') m FROM ({$sql}) x
-                        WHERE x.o >= ".self::MIN_READING.' AND x.c > x.o GROUP BY x.o, x.c') as $g) {
-                    $keys[$co][$g->o.'|'.$g->c] = array_map(fn ($s) => explode(':', $s), explode(',', $g->m));
-                }
+                // reading pairs as one number (opening * 10^8 + closing): all pairs of the company, kept compact, so the
+                // pairs found in both companies can be picked out; member lists only for pairs seen more than once
+                $k = 'x.o * 100000000 + x.c';
+                $where = 'x.o >= '.self::MIN_READING.' AND x.c > x.o AND x.c < 100000000';
+                $pairSets[$co] = array_flip(array_map('intval', array_column($db->select("SELECT DISTINCT {$k} k FROM ({$sql}) x WHERE {$where}"), 'k')));
+                $multi[$co] = $db->select("SELECT {$k} k, GROUP_CONCAT(CONCAT(x.ExpId, ':', x.CrBy, ':', DATE(x.BillDate)) SEPARATOR ',') m FROM ({$sql}) x
+                    WHERE {$where} GROUP BY x.o, x.c HAVING COUNT(*) > 1");
+                $bases[$co] = [$conn, $sql, $where, $k];
             }
 
             if ($want('same_photo_file')) {
@@ -124,21 +128,40 @@ class OdometerAudit
                     if ((float) $r->ocr_c > 0 && abs((float) $r->ocr_c - (int) $r->c) > $tol) {
                         $d[] = 'closing read '.(int) $r->ocr_c.', claimed '.$r->c;
                     }
-                    $out[] = self::row('ocr_mismatch', 'Medium', $co, $r, null, ucfirst(implode('; ', $d)));
+                    $out[] = self::row('ocr_mismatch', 'Low', $co, $r, null, ucfirst(implode('; ', $d)));
                 }
             }
         }
 
         // duplicate readings: within a company and across VNR / VVNR
-        if ($want('duplicate_reading') && $keys) {
+        if ($want('duplicate_reading') && ! empty($bases)) {
             $all = [];
-            foreach ($keys as $co => $groups) {
-                foreach ($groups as $k => $members) {
-                    foreach ($members as [$exp, $emp, $date]) {
-                        $all[$k][] = ['co' => $co, 'exp' => (int) $exp, 'emp' => (int) $emp, 'date' => $date];
+            foreach ($multi ?? [] as $co => $groups) {
+                foreach ($groups as $g) {
+                    foreach (explode(',', $g->m) as $mm) {
+                        [$exp, $emp, $date] = explode(':', $mm);
+                        $all[(int) $g->k][] = ['co' => $co, 'exp' => (int) $exp, 'emp' => (int) $emp, 'date' => $date];
                     }
                 }
             }
+            if (count($pairSets ?? []) === 2) {
+                [$c1, $c2] = array_keys($pairSets);
+                $both = array_keys(array_intersect_key($pairSets[$c1], $pairSets[$c2]));
+                unset($pairSets);
+                foreach ([$c1, $c2] as $co) {
+                    [$conn, $sql, $where, $k] = $bases[$co];
+                    foreach (array_chunk($both, 2000) as $chunk) {
+                        $in = implode(',', array_map('intval', $chunk));
+                        foreach (DB::connection($conn)->select("SELECT {$k} k, x.ExpId, x.CrBy, DATE(x.BillDate) d FROM ({$sql}) x WHERE {$where} AND {$k} IN ({$in})") as $r) {
+                            $m = ['co' => $co, 'exp' => (int) $r->ExpId, 'emp' => (int) $r->CrBy, 'date' => $r->d];
+                            if (! in_array($m, $all[(int) $r->k] ?? [], true)) {
+                                $all[(int) $r->k][] = $m;
+                            }
+                        }
+                    }
+                }
+            }
+            unset($multi);
             $hits = [];   // co => [exp => match]
             foreach ($all as $k => $members) {
                 if (count($members) < 2) {
