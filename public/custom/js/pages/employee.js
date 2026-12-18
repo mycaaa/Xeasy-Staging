@@ -300,13 +300,28 @@ $(document).ready(function () {
         </tr>`;
     }
 
+    // EMP-CLAIMS-DIFF-01 (18 Dec 2026, point 158): the amount went up or down at a processing stage (claimed ->
+    // verified -> approved -> finance; only stages the claim has reached) - the row is shown in light yellow
+    function amountChange(c) {
+        const steps = [["Claimed", Number(c.FilledTAmt || 0), true],
+            ["Verified", Number(c.VerifyTAmt || 0), stageDone(c.VerifyDate)],
+            ["Approved", Number(c.ApprTAmt || 0), stageDone(c.ApprDate)],
+            ["Finance", Number(c.FinancedTAmt || 0), stageDone(c.FinancedDate) && Number(c.FinancedTAmt || 0) > 0]].filter((x) => x[2]);
+        let changed = false;
+        for (let i = 1; i < steps.length; i++) {
+            if (Math.round(steps[i][1] * 100) !== Math.round(steps[i - 1][1] * 100)) { changed = true; }
+        }
+        return changed ? "Amount changed: " + steps.map((x) => `${x[0]} ${formatAmount(x[1])}`).join(" → ") : "";
+    }
+
     function rowsFor(list) {
         return list
             .map(
                 (claim, index) => `
-    <tr class="${Number(claim.FilledOkay) === 2 ? 'table-danger' : (claim.c_verify !== 'Y' && claim.c_verify !== '1' ? '' : '')}">
+    <tr class="${Number(claim.FilledOkay) === 2 ? 'table-danger' : (amountChange(claim) ? 'table-warning' : '')}" title="${safeText(amountChange(claim))}">
         <td>
             ${index + 1}
+            ${amountChange(claim) ? '<span class="badge bg-warning text-dark ms-1" style="font-size:9px;">Amount changed</span>' : ''}
             ${Number(claim.FilledOkay) === 2 ? '<span class="badge bg-danger ms-1" style="font-size:9px;">Denied</span>' : ''}
             ${Number(claim.FilledOkay) !== 2 && claim.c_verify !== 'Y' && claim.c_verify !== '1' && Number(claim.c_verify) !== 1 ? '<span class="badge bg-warning text-dark ms-1" style="font-size:9px;">Pending Verify</span>' : ''}
         </td>
