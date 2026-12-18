@@ -281,7 +281,8 @@ $(document).ready(function () {
     }
 
     function sectionHead(g) {
-        return `<tr class="table-light"><td colspan="23" class="fw-bold" style="color:#1e3a5f">${safeText(groupLabel(g))} <span class="text-muted fw-normal">· ${g.claims.length} claim${g.claims.length === 1 ? "" : "s"}</span></td></tr>`;
+        // the row is as wide as the whole table: keep the heading at the left edge of the visible part
+        return `<tr class="table-light"><td colspan="23" class="fw-bold" style="color:#1e3a5f;text-align:left"><span style="position:sticky;left:8px;display:inline-block">${safeText(groupLabel(g))} <span class="text-muted fw-normal">· ${g.claims.length} claim${g.claims.length === 1 ? "" : "s"}</span></span></td></tr>`;
     }
 
     function subtotalRow(claims, label, grand = false) {
