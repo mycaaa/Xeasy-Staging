@@ -692,6 +692,14 @@
                         },
                         dataSrc: function(json) {
                             updateFilterDropdowns(json.months, json.employees, json.bill_dates);
+                            // LATE-REASON-01 P3 (point 149): this employee's late uploads waiting on the Late Odometer screen
+                            $("#rkmLateNote").remove();
+                            if (json.late_note && json.late_note.count > 0) {
+                                $("#runningKmTable").closest(".table-responsive, .card-body").first().before(
+                                    `<div id="rkmLateNote" class="alert alert-warning py-2 px-3 mb-2" style="font-size:13px"><i class="ri-time-line me-1"></i>`
+                                    + `${json.late_note.count} late upload${json.late_note.count === 1 ? '' : 's'} of this employee ${json.late_note.count === 1 ? 'is' : 'are'} not listed here: `
+                                    + `${json.late_note.count === 1 ? 'it waits' : 'they wait'} on <a href="${json.late_note.url}" class="alert-link">Late Odometer - Pending Manual Punching</a>.</div>`);
+                            }
                             return json.data;
                         }
                     },

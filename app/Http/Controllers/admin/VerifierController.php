@@ -503,6 +503,18 @@ class VerifierController extends Controller
             });
         }
 
+        // LATE-REASON-01 P3 (point 149): one employee selected - say how many of his late uploads wait on the Late Odometer
+        // screen (they are not listed here) and link to it
+        if ($request->filled('employee') && \App\Services\Odometer\LateOdometer::ready()) {
+            try {
+                $n = DB::connection(\App\Services\Odometer\LateOdometer::home())->table('odo_late_uploads')->where('conn', $lateConn)->where('year_id', (int) $yearId)
+                    ->where('emp_id', (int) $request->employee)->where('status', 'pending')
+                    ->when($request->filled('month'), fn ($q) => $q->whereMonth('bill_date', (int) $request->month))->count();
+                $response['late_note'] = $n > 0 ? ['count' => $n, 'url' => route('verifier.late.odometer', array_filter(['emp' => (int) $request->employee, 'month' => $request->filled('month') ? (int) $request->month : null]))] : null;
+            } catch (\Throwable $e) {
+            }
+        }
+
         $json = $dataTable->rawColumns($rawColumns)->with($response)->make(true);
 
         return $this->fillImageCells($json, ['opening_image', 'closing_image']);

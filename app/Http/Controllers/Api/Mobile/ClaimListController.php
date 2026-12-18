@@ -419,6 +419,22 @@ class ClaimListController extends BaseMobileController
                 }
             }
 
+            // LATE-REASON-01 (point 149): why a late odometer upload is still here (days late, who has to approve). The
+            // back-dated message the current app already shows is made specific too; 'LateReason' is for app 1.10.7 and E-Home
+            $lateReasons = [];
+            try {
+                $odoIds = array_keys(array_filter($grouped, fn ($c) => (int) ($c['ClaimId'] ?? 0) === 7));
+                $lateReasons = $odoIds ? \App\Services\Odometer\LateReason::forExpIds((string) $expenseConn, (int) $YearId, $odoIds) : [];
+            } catch (\Throwable $e) {
+                Log::warning('LATE-REASON-01 draft list: '.$e->getMessage());
+            }
+            foreach ($grouped as $gid => $g) {
+                $grouped[$gid]['LateReason'] = $lateReasons[(int) $gid] ?? '';
+                if (isset($lateReasons[(int) $gid]) && in_array($g['Backdate_Odometer_Status'] ?? '', ['P', 'R', 'A'], true)) {
+                    $grouped[$gid]['Backdate_Odometer_Msg'] = $lateReasons[(int) $gid];
+                }
+            }
+
             // For each claim with ClaimId=7, check Access Running KM settings
             $Draft_list = [];
             foreach ($grouped as $expId => $claim) {
@@ -492,7 +508,11 @@ class ClaimListController extends BaseMobileController
         $expenseConn = $this->getExpenseConnection((int) $ComId);
 
         try {
-            $sql = "SELECT e.ExpId, e.ClaimYearId, e.BillDate, e.FilledTAmt, e.ClaimStatus, e.CrBy, e.Remark, e.DateEntryRemark, e.FilledOkay, e.ClaimAtStep, ct.ClaimName, ct.cgId, e.ClaimMonth, e.opening_filepath, e.closing_filepath, Img_1, Img_2, Img_3, Img_4 as pdf_1, Img_5 as pdf_2, e.TotKm, e.v_verify, e.ClaimId, e.VerifyBy, e.VerifyDate FROM y{$YearId}_expenseclaims e LEFT JOIN claimtype ct ON e.ClaimId = ct.ClaimId WHERE e.ClaimMonth = '{$Month}' AND e.ClaimYearId = '{$YearId}' AND e.CrBy = {$empid} AND e.ClaimStatus NOT IN ('Deactivate', 'Draft', 'Submitted') AND e.FilledBy > 0 ".($this->hasClaimCol($expenseConn, (int) $YearId, 'Backdate_Odometer_Status') ? "AND (e.Backdate_Odometer_Status IS NULL OR e.Backdate_Odometer_Status = '' OR (e.Backdate_Odometer_Status = 'A' AND e.v_verify = 'Y'))" : '')." ORDER BY BillDate ASC";
+            $sql = "SELECT e.ExpId, e.ClaimYearId, e.BillDate, e.FilledTAmt, e.ClaimStatus, e.CrBy, e.Remark, e.DateEntryRemark, e.FilledOkay, e.ClaimAtStep, ct.ClaimName, ct.cgId, e.ClaimMonth, e.opening_filepath, e.closing_filepath, Img_1, Img_2, Img_3, Img_4 as pdf_1, Img_5 as pdf_2, e.TotKm, e.v_verify, e.ClaimId, e.VerifyBy, e.VerifyDate, e.FilledBy".($bdCol = $this->hasClaimCol($expenseConn, (int) $YearId, 'Backdate_Odometer_Status') ? ', e.Backdate_Odometer_Status AS BdStatus' : '')." FROM y{$YearId}_expenseclaims e LEFT JOIN claimtype ct ON e.ClaimId = ct.ClaimId WHERE e.ClaimMonth = '{$Month}' AND e.ClaimYearId = '{$YearId}' AND e.CrBy = {$empid} AND e.ClaimStatus NOT IN ('Deactivate', 'Draft', 'Submitted') "
+                // LATE-REASON-01 P2 (point 149): two kinds of claims were in no list of the app at all - an odometer entry approved
+                // as back-dated but not yet verified, and a claim verified by a verifier without a 'punched by' on it
+                ."AND (e.FilledBy > 0 OR e.ClaimStatus IN ('Verified', 'Approved', 'Financed', 'Payment', 'Close')) "
+                .($bdCol ? "AND (e.Backdate_Odometer_Status IS NULL OR e.Backdate_Odometer_Status = '' OR e.Backdate_Odometer_Status = 'A')" : '')." ORDER BY BillDate ASC";
             $dayRows = DB::connection($expenseConn)->select($sql);
 
             if (empty($dayRows)) {
@@ -517,6 +537,10 @@ class ClaimListController extends BaseMobileController
                 $rowArr['IsVerified'] = (in_array($rowArr['ClaimStatus'] ?? '', ['Verified', 'Approved', 'Financed', 'Payment', 'Close'], true)
                     || ((int) ($rowArr['VerifyBy'] ?? 0) > 0 && \App\Support\ZeroDate::has($rowArr['VerifyDate'] ?? null))) ? '1' : '0';
                 unset($rowArr['VerifyBy'], $rowArr['VerifyDate']);
+                // LATE-REASON-01 P2: say why such a claim is shown (it was hidden before)
+                $rowArr['StatusNote'] = (strtoupper((string) ($rowArr['BdStatus'] ?? '')) === 'A' && strtoupper((string) ($rowArr['v_verify'] ?? '')) !== 'Y' && (int) ($rowArr['ClaimId'] ?? 0) === 7)
+                    ? 'Back-dated entry approved; awaiting running-km verification.' : '';
+                unset($rowArr['BdStatus'], $rowArr['FilledBy']);
                 $DayWiseDetails[] = $rowArr;
             }
 

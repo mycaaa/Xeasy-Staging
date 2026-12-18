@@ -403,7 +403,8 @@
                                 'R' => 'red',
                                 default => '#ccc',
                             };
-                            $showStatus = !empty($status) && strtoupper($msg) !== 'STATUS UNKNOWN';
+                            $lateReason = trim((string) ($d['LateReason'] ?? ''));   // LATE-REASON-01 (point 149)
+                            $showStatus = !empty($status) && strtoupper($msg) !== 'STATUS UNKNOWN' && $lateReason === '';
 
                             // Odometer badge
                             $appOdo = $d['App_Odometer'] ?? '';
@@ -452,7 +453,12 @@
                                         </span>
                                     </div>
                                 @endif
-                                @if (!$showStatus && !$showOdo)
+                                @if ($lateReason !== '')
+                                    <div class="mt-1" style="font-size:11px;line-height:1.3;color:#b45309;max-width:260px;white-space:normal">
+                                        <i class="ri-time-line"></i> {{ $lateReason }}
+                                    </div>
+                                @endif
+                                @if (!$showStatus && !$showOdo && $lateReason === '')
                                     <span class="sp sp-pending">Draft</span>
                                 @endif
                             </td>
