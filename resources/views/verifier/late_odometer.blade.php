@@ -163,9 +163,22 @@
     const MONTH_LABEL = @json($months[$month]);
     const token = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content');
 
-    if (window.jQuery && jQuery.fn.select2) {
-        jQuery('#loEmp').select2({ width: '100%', placeholder: 'All Employees' });
+    // LO-EMP-SEARCH-01 (18 Dec 2026, point 153): type part of the name or the code to find an employee. The search
+    // library loads after this page's script, so it is applied once the page has fully loaded (it never was before).
+    function empSearch() {
+        if (!(window.jQuery && jQuery.fn.select2) || jQuery('#loEmp').hasClass('select2-hidden-accessible')) return;
+        jQuery('#loEmp').select2({
+            width: '100%',
+            placeholder: 'All Employees',
+            language: { noResults: () => 'No employee with that name or code' },
+            matcher: function (params, data) {
+                const term = (params.term || '').trim().toLowerCase();
+                if (!term || data.id === '0') return term && data.id === '0' ? null : data;
+                return String(data.text || '').toLowerCase().includes(term) ? data : null;
+            },
+        });
     }
+    if (document.readyState === 'complete') empSearch(); else window.addEventListener('load', empSearch);
 
     // the employee list follows the department
     document.getElementById('loDept').addEventListener('change', function () {
