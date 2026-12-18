@@ -14,7 +14,7 @@ use Illuminate\Support\Facades\DB;
  * and the approvals waiting for him (reporting manager, department head). The app's legacy token is checked,
  * then the same web BTC screens' code runs as that user, so every rule and permission is the same as on the web.
  *
- *   {base}/api/{ComId}/btc.php?value=list|detail|act|create|meta|vendors&empid=..&tokenid=..&ComId=..
+ *   {base}/api/{ComId}/btc.php?value=list|detail|act|create|meta|vendors|employees|my_team|eligibility&empid=..&tokenid=..&ComId=..
  */
 class BtcApiController extends BaseMobileController
 {
@@ -80,7 +80,28 @@ class BtcApiController extends BaseMobileController
                         // BTC-TRIP-01 (25 Nov 2026): Air / Train - travel_from, travel_to, trip_type (one_way / round_trip),
                         // travel_date, return_date; the manager sends booking_type with manager_approve of an admin booking
                         'trip_categories' => (array) config('btc.trip_categories', []), 'booking_types' => (array) config('btc.booking_types', []),
-                        'booking_type_categories' => (array) config('btc.booking_type_categories', ['air'])]);
+                        'booking_type_categories' => (array) config('btc.booking_type_categories', ['air']),
+                        // BTC-APP-FORM-01 (18 Dec 2026, testing point 145): what the app needs to show the same fields as the web form
+                        'vehicle_categories' => (array) config('btc.vehicle_categories', ['vehicle']),
+                        'passenger_categories' => (array) config('btc.passenger_categories', ['bus']),
+                        'class_categories' => (array) config('btc.class_categories', ['bus']),
+                        'bus_classes' => (array) config('btc.bus_classes', []),
+                        'vehicle_types' => (array) config('btc.vehicle_types', ['Sedan', 'SUV']),
+                        'booking_min_date' => \App\Services\Btc\BtcCalendar::earliestBookingDate()->toDateString(),
+                        'booking_lead_days' => \App\Services\Btc\BtcCalendar::leadDays(),
+                        'estimate_heads' => ['Hotel', 'Food', 'Board Room', 'Projector', 'Sound system', 'Banner / printing', 'Transport', 'Gifts / kits'],
+                        'me' => ['id' => (int) $emp->EmployeeID]]);
+                case 'employees':   // BTC-APP-FORM-01: employee code / name search (travellers, passengers) - as the web form
+                    $q = trim((string) $request->input('q'));
+                    if (mb_strlen($q) < 2) {
+                        return $this->ok(['rows' => []]);
+                    }
+
+                    return $this->ok(['rows' => collect($web->approverSearch(new Request(['q' => $q])))->map(fn ($r) => ['id' => (int) $r->id, 'text' => $r->text])->values()]);
+                case 'my_team':     // BTC-APP-FORM-01: point 109 "Show My Team"
+                    return $this->ok(['rows' => json_decode($web->myTeam()->getContent(), true) ?: []]);
+                case 'eligibility': // BTC-APP-FORM-01: bus class eligibility of the passengers
+                    return $this->ok(['rows' => json_decode($web->busEligibility(new Request(['ids' => (string) $request->input('ids')]))->getContent(), true) ?: []]);
                 case 'vendors':
                     $q = trim((string) $request->input('q'));
                     if (\App\Services\Btc\CoreVendors::active()) {   // BTC-VENDOR-CORE-01: vendor list from the core application
