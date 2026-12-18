@@ -106,8 +106,40 @@ class LegacyApi
         if ($key !== '' && self::isOwn()) {
             $client = $client->withHeaders(['X-Xeasy-Internal' => $key, 'X-Api-Key' => $key]); // X-Api-Key passes MobileApiAuthenticate
         }
+        // DNS-SELF-01 (18 Dec 2026, point 155): a call to this app itself does not wait for a name lookup - the server's
+        // resolver sometimes takes over 10 s ('Resolving timed out'), and E-Home then showed empty months. The address
+        // is looked up once and remembered (the last good one is kept if a later lookup fails); TLS is checked as usual.
+        if (self::isOwn() && ($pin = self::ownAddress())) {
+            $client = $client->withOptions(['curl' => [CURLOPT_RESOLVE => [$pin]]]);
+        }
 
         return $client;
+    }
+
+    /** "host:port:ip" of this app, for curl's resolve list; null when it cannot be worked out. */
+    private static function ownAddress(): ?string
+    {
+        $u = parse_url((string) config('app.url'));
+        $host = strtolower((string) ($u['host'] ?? ''));
+        if ($host === '' || filter_var($host, FILTER_VALIDATE_IP)) {
+            return null;
+        }
+        $port = (int) ($u['port'] ?? ((($u['scheme'] ?? 'https') === 'http') ? 80 : 443));
+        try {
+            $ip = \Illuminate\Support\Facades\Cache::get('xeasy_own_ip');
+            if (! $ip || ! \Illuminate\Support\Facades\Cache::has('xeasy_own_ip_fresh')) {
+                $found = gethostbyname($host);
+                if ($found && $found !== $host && filter_var($found, FILTER_VALIDATE_IP)) {
+                    $ip = $found;
+                    \Illuminate\Support\Facades\Cache::forever('xeasy_own_ip', $ip);
+                }
+                \Illuminate\Support\Facades\Cache::put('xeasy_own_ip_fresh', 1, now()->addHour());
+            }
+        } catch (\Throwable $e) {
+            return null;
+        }
+
+        return $ip ? "{$host}:{$port}:{$ip}" : null;
     }
 
     /**
