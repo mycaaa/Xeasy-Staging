@@ -804,6 +804,8 @@ Route::middleware('auth')->group(function () {
     Route::middleware('permission:section_data_punching')->group(function () {
         // ODO-PUNCH-01 (20 Nov 2026): odometer readings changed by the employee (before the {status} route)
         Route::get('data-punch/odometer-changed', [\App\Http\Controllers\admin\OdoPunchController::class, 'index'])->name('data.punch.odo');
+        // ODO-AUDIT-01 (18 Dec 2026, point 154): Odometer Audit & Exception Monitoring (read only)
+        Route::get('odometer-audit', [\App\Http\Controllers\admin\OdometerAuditController::class, 'index'])->middleware('throttle:30,1')->name('odometer.audit');
         Route::post('data-punch/odometer-changed/{id}', [\App\Http\Controllers\admin\OdoPunchController::class, 'save'])->whereNumber('id')->middleware('throttle:60,1')->name('data.punch.odo.save');
         Route::get('data-punch/{status}', [MediatorController::class, 'dataPunch'])->name('data.punch');
         Route::post('data-punch/{status}/data', [MediatorController::class, 'dataPunchData'])->name('data.punch.data');
