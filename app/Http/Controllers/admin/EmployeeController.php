@@ -1080,8 +1080,9 @@ class EmployeeController extends Controller
                 ]);
             }
 
-            // Direct DB fallback if API returned non-300 or empty
-            $expenseConn = session('expense_connection', \App\Helpers\DatabaseSwitcher::getExpenseConnection());
+            // Direct DB fallback if API returned non-300 or empty. EHOME-OLD-01 (18 Dec 2026, point 155): the company of the
+            // request (set above) - it used to switch to the session's company here, so a VVNR employee's month opened
+            // from a VNR session came back empty whenever the API call did not answer in time
             if ($type === 'open') {
                 $sql = "SELECT e.ExpId, e.ClaimYearId, e.BillDate, e.FilledTAmt, e.ClaimStatus, e.CrBy, e.Remark, e.DateEntryRemark, e.FilledOkay, e.ClaimAtStep, ct.ClaimName, ct.cgId, ct.cgCode, e.ClaimMonth, e.opening_filepath, e.closing_filepath, Img_1, Img_2, Img_3, Img_4 as pdf_1, Img_5 as pdf_2, e.TotKm, e.v_verify, e.ClaimId
                         FROM y{$yearId}_expenseclaims e
