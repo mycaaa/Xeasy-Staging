@@ -48,7 +48,7 @@ class OdometerAuditController extends Controller
             foreach (DB::connection('hrims')->table('hrm_employee as e')->leftJoin('hrm_employee_general as g', 'g.EmployeeID', '=', 'e.EmployeeID')
                 ->leftJoin('core_departments as d', 'd.id', '=', 'g.DepartmentId')->whereIn('e.EmployeeID', $chunk)
                 ->get(['e.EmployeeID', 'e.EmpCode', 'e.CompanyId', DB::raw("TRIM(CONCAT_WS(' ', e.Fname, e.Sname, e.Lname)) n"), 'd.department_name']) as $e) {
-                $names[(int) $e->EmployeeID] = ['code' => ((int) $e->CompanyId === 11 ? 'V' : '').$e->EmpCode, 'name' => preg_replace('/\s+/', ' ', (string) $e->n), 'dept' => (string) $e->department_name];
+                $names[(int) $e->EmployeeID] = ['code' => (string) $e->EmpCode, 'name' => preg_replace('/\s+/', ' ', (string) $e->n), 'dept' => (string) $e->department_name];
             }
         }
 
