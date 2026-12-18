@@ -14,8 +14,9 @@ use Storage;
  *
  * ODO-BD-02 (decision 6 Nov 2026): two steps. The claimant's reporting manager approves first, then
  * the BU head / HOD of the claimant's department (odo_backdate_settings.approval_type) gives the
- * final approval that releases the claim. Either step can reject, with a remark. The database is the
- * approver's company (VNR / VVNR / nursery). See App\Services\Odometer\BackdateApproval.
+ * final approval that releases the claim. Either step can reject, with a remark.
+ * ODO-BD-XCO-01 (18 Dec 2026): VNR and VVNR claims are both read (an approver of one company approves his team in
+ * the other); each claim is changed in its own company's database. See App\Services\Odometer\BackdateApproval.
  */
 class OdometerBackdateController extends Controller
 {
@@ -70,6 +71,62 @@ class OdometerBackdateController extends Controller
             return [collect(), $conn, $hasRm];
         }
 
+        // ODO-BD-XCO-01 (18 Dec 2026): the claims of both companies - a VNR manager / HOD / GM approves the late uploads of
+        // his VVNR team too (1,016 of 1,019 VVNR employees report to a VNR manager). Each row keeps its own company.
+        $rows = collect();
+        foreach ($this->companyConns($conn, $yearId) as [$c, $y, $co]) {
+            $rows = $rows->merge($this->rowsIn($c, $y, $co, $hrims, $ids));
+        }
+
+        $teamSet = array_flip(array_map('intval', $team));
+        $finalSetF = array_flip(array_map('intval', $finalSet));
+        $rows = $rows->map(function ($r) use ($teamSet, $finalSetF, $employeeId, $scm, $scmSet) {
+            $conn = $r->conn;
+            $r->step = $r->Backdate_Odometer_Status === 'P' ? BA::stepOf($r, $r->hasRm) : null;
+            $isRm = isset($teamSet[(int) $r->CrBy]) && BA::rmOf((int) $r->CrBy) === (int) $employeeId;
+            $isFinal = isset($scmSet[(int) $r->CrBy])
+                ? $scm === (int) $employeeId
+                : (isset($finalSetF[(int) $r->CrBy]) || ($r->step === 'final' && BA::isFinalApproverFor($conn, $employeeId, (int) $r->CrBy)));
+            $r->can_act = $r->Backdate_Odometer_Status === 'P' && (($r->step === 'rm' && $isRm) || ($r->step === 'final' && $isFinal));
+            // show a row to the RM (own team) and to the final approver (BU / department)
+            $r->visible = $isRm || $isFinal;
+
+            return $r;
+        })->filter(fn ($r) => $r->visible)->values();
+
+        return [$rows, $conn, $hasRm];
+    }
+
+    /** [[conn, yearId, companyId], ...]: the approver's company first, then the other one (same financial year). */
+    private function companyConns(string $conn, int $yearId): array
+    {
+        $own = $conn === 'expense_vvnr' ? 11 : ($conn === 'expense_nursery' ? 3 : 1);
+        $out = [[$conn, $yearId, $own]];
+        if ($own === 3) {
+            return $out;
+        }
+        $other = $own === 1 ? 11 : 1;
+        $oc = \App\Helpers\DatabaseSwitcher::getExpenseConnection($other);
+        try {
+            $from = DB::connection($conn)->table('financialyear')->where('YearId', $yearId)->value('FromDate');
+            $oy = $from ? (int) DB::connection($oc)->table('financialyear')->whereDate('FromDate', substr((string) $from, 0, 10))->value('YearId') : 0;
+            if ($oy > 0 && \Illuminate\Support\Facades\Schema::connection($oc)->hasTable('odo_backdate_settings')
+                && \Illuminate\Support\Facades\Schema::connection($oc)->hasTable(ExpenseClaim::tableName($oy))) {
+                $out[] = [$oc, $oy, $other];
+            }
+        } catch (\Throwable $e) {
+            BA::log('other company not read', ['conn' => $oc, 'e' => $e->getMessage()]);
+        }
+
+        return $out;
+    }
+
+    /** Back-dated claims of $ids in one company's database. */
+    private function rowsIn(string $conn, int $yearId, int $companyId, string $hrims, array $ids)
+    {
+        $table = ExpenseClaim::tableName($yearId);
+        $months = "y{$yearId}_monthexpensefinal";
+        $hasRm = BA::hasRmColumns($conn, $table);
         $cols = ['e.CrBy', 'e.ExpId', 'e.ClaimYearId', 'e.BillDate', 'e.CrDate', 'e.WType', 'e.opening_filepath', 'e.closing_filepath', 'e.odomtr_opening', 'e.odomtr_closing', 'e.TotKm', 'e.RatePerKM', 'e.ClaimStatus', 'e.ClaimAtStep', 'e.Backdate_Odometer_Status',
             DB::raw('DATEDIFF(e.CrDate, e.BillDate) AS days_difference'), DB::raw("CONCAT(emp.Fname, ' ', COALESCE(emp.Sname, ''), ' ', emp.Lname) AS employee_name"), 'emp.EmpCode', 'mef.Status as monthexpense_status', 'mef.Month as monthexpense_month', 's.approval_type'];
         if ($hasRm) {
@@ -77,7 +134,7 @@ class OdometerBackdateController extends Controller
         }
 
         // each claimant's own department setting decides (effective date, verticals, allowed delay)
-        $rows = DB::connection($conn)->table("{$table} as e")
+        return DB::connection($conn)->table("{$table} as e")
             ->join("{$hrims}.hrm_employee as emp", 'emp.EmployeeID', '=', 'e.CrBy')
             ->join("{$hrims}.hrm_employee_general as gen", 'gen.EmployeeID', '=', 'e.CrBy')
             ->join('odo_backdate_settings as s', 's.department_id', '=', 'gen.DepartmentId')
@@ -92,24 +149,13 @@ class OdometerBackdateController extends Controller
             ->whereIn('e.CrBy', $ids)
             ->whereNotIn('e.ClaimStatus', ['Deactivate', 'Deactivat'])
             ->whereNotNull('e.Backdate_Odometer_Status')
-            ->get($cols);
-
-        $teamSet = array_flip(array_map('intval', $team));
-        $finalSetF = array_flip(array_map('intval', $finalSet));
-        $rows = $rows->map(function ($r) use ($teamSet, $finalSetF, $hasRm, $employeeId, $conn, $scm, $scmSet) {
-            $r->step = $r->Backdate_Odometer_Status === 'P' ? BA::stepOf($r, $hasRm) : null;
-            $isRm = isset($teamSet[(int) $r->CrBy]) && BA::rmOf((int) $r->CrBy) === (int) $employeeId;
-            $isFinal = isset($scmSet[(int) $r->CrBy])
-                ? $scm === (int) $employeeId
-                : (isset($finalSetF[(int) $r->CrBy]) || ($r->step === 'final' && BA::isFinalApproverFor($conn, $employeeId, (int) $r->CrBy)));
-            $r->can_act = $r->Backdate_Odometer_Status === 'P' && (($r->step === 'rm' && $isRm) || ($r->step === 'final' && $isFinal));
-            // show a row to the RM (own team) and to the final approver (BU / department)
-            $r->visible = $isRm || $isFinal;
-
-            return $r;
-        })->filter(fn ($r) => $r->visible)->values();
-
-        return [$rows, $conn, $hasRm];
+            ->get($cols)
+            ->each(function ($r) use ($conn, $yearId, $companyId, $hasRm) {
+                $r->conn = $conn;
+                $r->yearId = $yearId;
+                $r->company = $companyId;
+                $r->hasRm = $hasRm;
+            });
     }
 
     public function odoBackdateSubmission($yearId, $employeeId)
@@ -137,7 +183,8 @@ class OdometerBackdateController extends Controller
                 };
 
                 return ['ExpId' => $item->ExpId, 'BillDate' => $item->BillDate, 'CrDate' => $item->CrDate, 'WType' => $item->WType, 'odomtr_opening' => $item->odomtr_opening, 'odomtr_closing' => $item->odomtr_closing,
-                    'opening_filepath' => app(\App\Services\S3Service::class)->getFileViewUrl("Expense/{$item->ClaimYearId}/{$item->CrBy}/{$item->opening_filepath}"), 'closing_filepath' => app(\App\Services\S3Service::class)->getFileViewUrl("Expense/{$item->ClaimYearId}/{$item->CrBy}/{$item->closing_filepath}"),
+                    'opening_filepath' => app(\App\Services\S3Service::class)->getFileViewUrl(self::folder($item)."/{$item->ClaimYearId}/{$item->CrBy}/{$item->opening_filepath}"), 'closing_filepath' => app(\App\Services\S3Service::class)->getFileViewUrl(self::folder($item)."/{$item->ClaimYearId}/{$item->CrBy}/{$item->closing_filepath}"),
+                    'company_id' => $item->company ?? null,
                     'TotKm' => $item->TotKm, 'RatePerKM' => $item->RatePerKM, 'ClaimStatus' => $item->ClaimStatus, 'days_difference' => $item->days_difference, 'Backdate_Odometer_Status' => $status,
                     'approval_step' => $item->step, 'rm_status' => $item->Backdate_RM_Status ?? null, 'rm_remark' => $item->Backdate_RM_Remark ?? null, 'final_remark' => $item->Backdate_Final_Remark ?? null];
             })->toArray()];
@@ -152,6 +199,57 @@ class OdometerBackdateController extends Controller
         $pendingCount = $records->where('can_act', true)->count();
 
         return $this->jsonSuccess(['pending_count' => $pendingCount, 'show_button' => $pendingCount > 0], 'Odometer backdate pending count retrieved successfully.');
+    }
+
+    /** Photo folder: as before for VNR ('Expense'); the company's own folder for VVNR claims (ODO-BD-XCO-01). */
+    private static function folder(object $item): string
+    {
+        return (int) ($item->company ?? 1) === 11 ? \App\Support\ClaimStorage::prefix(11) : 'Expense';
+    }
+
+    /**
+     * ODO-BD-XCO-01: the claim an approval / rejection is for. The app sends only the ExpId, and VNR and VVNR number
+     * their claims separately, so the claim is looked up in the approver's company and then in the other one, and the
+     * one this approver is entitled to act on (reporting manager or final approver of the claimant) is taken.
+     *
+     * @return array{0:string,1:int,2:?object,3:bool,4:bool} [conn, yearId, claim, hasRm, ambiguous]
+     */
+    private function locate(int $approverId, int $yearId, int $expenseId): array
+    {
+        $first = null;
+        $mine = [];
+        foreach ($this->companyConns(BA::connFor($approverId), $yearId) as [$c, $y]) {
+            $hasRm = BA::hasRmColumns($c, ExpenseClaim::tableName($y));
+            $rec = $this->claim($c, $y, $expenseId, $hasRm);
+            if (! $rec) {
+                continue;
+            }
+            $hit = [$c, $y, $rec, $hasRm, false];
+            $first ??= $hit;
+            $cl = (int) $rec->CrBy;
+            if (BA::rmOf($cl) === $approverId || BA::isFinalApproverFor($c, $approverId, $cl)) {
+                $mine[] = $hit;
+            }
+        }
+        if (count($mine) > 1) {
+            // the same claim number in both companies, both in this approver's team: do not guess
+            return [$mine[0][0], $mine[0][1], null, false, true];
+        }
+
+        return $mine[0] ?? $first ?? [BA::connFor($approverId), $yearId, null, false, false];
+    }
+
+    /** The claimant's company database and its YearId for the approver's financial year. */
+    private function claimantConn(int $approverId, int $yearId, int $claimant): array
+    {
+        $co = (int) DB::connection('hrims')->table('hrm_employee')->where('EmployeeID', $claimant)->value('CompanyId');
+        foreach ($this->companyConns(BA::connFor($approverId), $yearId) as [$c, $y, $cid]) {
+            if ($cid === $co) {
+                return [$c, $y];
+            }
+        }
+
+        return [BA::connFor($approverId), $yearId];
     }
 
     /** Load one claim with the fields the steps need. */
@@ -248,9 +346,10 @@ class OdometerBackdateController extends Controller
 
     public function odoBackdateApprove($yearId, $employeeId, $expenseId)
     {
-        $conn = BA::connFor((int) $employeeId);
-        $hasRm = BA::hasRmColumns($conn, ExpenseClaim::tableName((int) $yearId));
-        $rec = $this->claim($conn, (int) $yearId, (int) $expenseId, $hasRm);
+        [$conn, $yearId, $rec, $hasRm, $twice] = $this->locate((int) $employeeId, (int) $yearId, (int) $expenseId);   // ODO-BD-XCO-01
+        if ($twice) {
+            return $this->jsonError('Claim '.$expenseId.' exists in both VNR and VVNR for your team. Please use Approve all / Reject all for the employee instead.', 409);
+        }
         if (! $rec) {
             return $this->jsonError('The expense claim could not be found. Please check the claim details.');
         }
@@ -274,9 +373,10 @@ class OdometerBackdateController extends Controller
         if ($remark === null) {
             return $this->jsonError('Please enter a remark to reject.', 422);
         }
-        $conn = BA::connFor((int) $employeeId);
-        $hasRm = BA::hasRmColumns($conn, ExpenseClaim::tableName((int) $yearId));
-        $rec = $this->claim($conn, (int) $yearId, (int) $expenseId, $hasRm);
+        [$conn, $yearId, $rec, $hasRm, $twice] = $this->locate((int) $employeeId, (int) $yearId, (int) $expenseId);   // ODO-BD-XCO-01
+        if ($twice) {
+            return $this->jsonError('Claim '.$expenseId.' exists in both VNR and VVNR for your team. Please use Approve all / Reject all for the employee instead.', 409);
+        }
         if (! $rec) {
             return $this->jsonError('The expense claim could not be found. Please check the claim details.');
         }
@@ -305,7 +405,7 @@ class OdometerBackdateController extends Controller
 
     public function odoBackdateBulkApproval($yearId, $employeeId, $empid)
     {
-        $conn = BA::connFor((int) $employeeId);
+        [$conn, $yearId] = $this->claimantConn((int) $employeeId, (int) $yearId, (int) $empid);   // ODO-BD-XCO-01
         $hasRm = BA::hasRmColumns($conn, ExpenseClaim::tableName((int) $yearId));
         $rm = 0;
         $final = 0;
@@ -328,7 +428,7 @@ class OdometerBackdateController extends Controller
         if ($remark === null) {
             return $this->jsonError('Please enter a remark to reject.', 422);
         }
-        $conn = BA::connFor((int) $employeeId);
+        [$conn, $yearId] = $this->claimantConn((int) $employeeId, (int) $yearId, (int) $empid);   // ODO-BD-XCO-01
         $hasRm = BA::hasRmColumns($conn, ExpenseClaim::tableName((int) $yearId));
         $count = 0;
         foreach ($this->pendingOf($conn, (int) $yearId, (int) $empid, $hasRm) as $rec) {
