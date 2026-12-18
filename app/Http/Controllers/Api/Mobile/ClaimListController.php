@@ -419,8 +419,9 @@ class ClaimListController extends BaseMobileController
                 }
             }
 
-            // LATE-REASON-01 (point 149): why a late odometer upload is still here (days late, who has to approve). The
-            // back-dated message the current app already shows is made specific too; 'LateReason' is for app 1.10.7 and E-Home
+            // LATE-REASON-01 (point 149): why a late odometer upload is still here (days late, who has to approve) -
+            // 'LateReason', shown by E-Home and app 1.10.7 (the older app's short back-dated message is left as it was:
+            // its draft cards are 120 px wide)
             $lateReasons = [];
             try {
                 $odoIds = array_keys(array_filter($grouped, fn ($c) => (int) ($c['ClaimId'] ?? 0) === 7));
@@ -430,9 +431,6 @@ class ClaimListController extends BaseMobileController
             }
             foreach ($grouped as $gid => $g) {
                 $grouped[$gid]['LateReason'] = $lateReasons[(int) $gid] ?? '';
-                if (isset($lateReasons[(int) $gid]) && in_array($g['Backdate_Odometer_Status'] ?? '', ['P', 'R', 'A'], true)) {
-                    $grouped[$gid]['Backdate_Odometer_Msg'] = $lateReasons[(int) $gid];
-                }
             }
 
             // For each claim with ClaimId=7, check Access Running KM settings
