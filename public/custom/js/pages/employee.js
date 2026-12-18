@@ -234,12 +234,16 @@ $(document).ready(function () {
         // of each stage and a grand total; a stage's amount counts only claims that have reached that stage
         const groups = [];
         const byKey = {};
+        // two sections as asked (point 148): Travel (claim group 1) and Activity (every other group: RST/OFD, JC, FD/FV,
+        // DM, RCT, ACT - the group codes in it are named in the heading)
         claimsToRender.forEach((claim) => {
-            const key = String(claim.cgId || "0");
+            const travel = Number(claim.cgId || 0) === 1;
+            const key = travel ? "trv" : "act";
             if (!byKey[key]) {
-                byKey[key] = { id: Number(claim.cgId || 999), code: claim.cgCode || "", name: claim.cgName || "Other", claims: [] };
+                byKey[key] = { id: travel ? 1 : 2, code: travel ? "TRV" : "ACT", name: travel ? "Travel" : "Activity", parts: [], claims: [] };
                 groups.push(byKey[key]);
             }
+            if (!travel && claim.cgCode && !byKey[key].parts.includes(claim.cgCode)) byKey[key].parts.push(claim.cgCode);
             byKey[key].claims.push(claim);
         });
         groups.sort((a, b) => a.id - b.id);
@@ -251,7 +255,7 @@ $(document).ready(function () {
     }
 
     function groupLabel(g) {
-        return g.code ? `${g.name} (${g.code})` : g.name;
+        return `${g.name} (${g.code})` + (g.parts && g.parts.length && !(g.parts.length === 1 && g.parts[0] === "ACT") ? ` - ${g.parts.join(", ")}` : "");
     }
 
     function stageDone(date) {
