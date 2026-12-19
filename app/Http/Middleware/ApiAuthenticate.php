@@ -31,6 +31,13 @@ class ApiAuthenticate
             return $next($request);
         }
 
+        // PHOTO-SELF-01: an employee photo link carries its own signature (checked by the route's 'signed' middleware);
+        // the app's image loader sends no login, so the link must not need one
+        if ($request->is('api/employee-photo/*') && $request->hasValidRelativeSignature()) {
+            $request->attributes->set('api_auth_via', 'signed-photo');
+            return $next($request);
+        }
+
         $via = $this->authenticatedVia($request);
         if ($via !== null) {
             $request->attributes->set('api_auth_via', $via);
