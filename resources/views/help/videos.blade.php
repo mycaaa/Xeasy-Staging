@@ -11,7 +11,16 @@
                 @if (empty($groups))
                     <div class="alert alert-light border">No help videos yet.</div>
                 @else
-                    <ul class="nav nav-pills mb-3 flex-wrap gap-1" role="tablist">
+                    {{-- HELP-SEARCH-01 (point 166): search across every help video, all groups --}}
+                    <div class="d-flex flex-wrap align-items-center gap-2 mb-3" role="search">
+                        <div class="input-group input-group-sm" style="max-width:420px">
+                            <span class="input-group-text"><i class="ri-search-line"></i></span>
+                            <input type="search" class="form-control" id="helpSearch" placeholder="Search help: e.g. odometer, advance, BTC, approve" aria-label="Search help videos" autocomplete="off">
+                        </div>
+                        <span class="small text-muted" id="helpSearchCount" aria-live="polite"></span>
+                    </div>
+                    <div class="alert alert-light border small d-none" id="helpSearchNone">No help video matches. Try another word, or <a href="javascript:void(0)" id="helpSearchClear">clear the search</a>.</div>
+                    <ul class="nav nav-pills mb-3 flex-wrap gap-1" role="tablist" id="helpTabs">
                         @foreach ($groups as $key => $g)
                             <li class="nav-item" role="presentation">
                                 <button class="nav-link py-1 px-3 @if ($loop->first) active @endif" data-bs-toggle="pill" data-bs-target="#help-{{ $key }}" type="button" role="tab" aria-controls="help-{{ $key }}" aria-selected="{{ $loop->first ? 'true' : 'false' }}">
@@ -26,7 +35,7 @@
                                 <p class="small text-muted mb-2">{{ $g['intro'] }}</p>
                                 <div class="row g-3">
                                     @foreach ($g['videos'] as $v)
-                                        <div class="col-sm-6 col-lg-4 col-xxl-3">
+                                        <div class="col-sm-6 col-lg-4 col-xxl-3 help-card" data-search="{{ \Illuminate\Support\Str::lower($g['title'].' '.$v['title'].' '.$v['summary'].' '.($v['platform'] === 'app' ? 'mobile app' : 'web')) }}">
                                             <div class="border rounded h-100 d-flex flex-column">
                                                 @if ($v['ready'])
                                                     <button type="button" class="btn p-0 border-0 position-relative help-video-open" data-video="{{ $v['id'] }}" data-url="{{ $v['url'] }}" data-poster="{{ $v['poster'] ?? '' }}" data-title="{{ $v['title'] }}" aria-label="Play: {{ $v['title'] }}">
@@ -60,6 +69,38 @@
         </div>
     </div>
     @include('help.player')
+    <script>
+        // HELP-SEARCH-01: typing shows matching videos from every group at once; clearing goes back to the tabs
+        document.addEventListener('DOMContentLoaded', function () {
+            var box = document.getElementById('helpSearch');
+            if (!box) { return; }
+            var tabs = document.getElementById('helpTabs'), panes = document.querySelectorAll('.tab-content > .tab-pane'),
+                cards = document.querySelectorAll('.help-card'), none = document.getElementById('helpSearchNone'), count = document.getElementById('helpSearchCount');
+            var run = function () {
+                var words = box.value.toLowerCase().trim().split(/\s+/).filter(Boolean), shown = 0;
+                if (!words.length) {
+                    tabs.classList.remove('d-none'); none.classList.add('d-none'); count.textContent = '';
+                    panes.forEach(function (p) { p.style.display = ''; p.querySelectorAll('p.small').forEach(function (x) { x.style.display = ''; }); });
+                    cards.forEach(function (c) { c.style.display = ''; });
+                    return;
+                }
+                tabs.classList.add('d-none');
+                panes.forEach(function (p) {
+                    var any = 0;
+                    p.querySelectorAll('.help-card').forEach(function (c) {
+                        var hit = words.every(function (w) { return c.dataset.search.indexOf(w) !== -1; });
+                        c.style.display = hit ? '' : 'none'; if (hit) { any++; }
+                    });
+                    p.style.display = any ? 'block' : 'none'; p.classList.add('show'); shown += any;
+                    p.querySelectorAll('p.small').forEach(function (x) { x.style.display = 'none'; });
+                });
+                none.classList.toggle('d-none', shown > 0);
+                count.textContent = shown ? shown + ' video' + (shown === 1 ? '' : 's') + ' found' : '';
+            };
+            box.addEventListener('input', run);
+            document.getElementById('helpSearchClear').addEventListener('click', function () { box.value = ''; run(); box.focus(); });
+        });
+    </script>
     @if ($open !== '')
         <script>
             document.addEventListener('DOMContentLoaded', function () {
