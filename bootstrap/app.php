@@ -114,15 +114,10 @@ return Application::configure(basePath: dirname(__DIR__))
             ->appendOutputTo(storage_path('logs/transfer-notifications.log'));
 
         // SPEED-01 (17 Dec 2026): Finance & Forensics board prepared in the background for VNR and VVNR
-        $schedule->call(function () {
-            foreach ([1, 11] as $co) {
-                try {
-                    (new \App\Services\ClaimScore\FinanceForensics($co))->warm();
-                } catch (\Throwable $e) {
-                    \Illuminate\Support\Facades\Log::warning("Finance & Forensics warm-up company {$co}: ".$e->getMessage());
-                }
-            }
-        })->name('finance-forensics-warm')->everyThirtyMinutes()->withoutOverlapping(60);
+        // SCHED-MEM-01 (19 Dec 2026): own background process with 512 MB - inside the scheduler it ran out of memory
+        // and the jobs due after it in that minute were skipped
+        $schedule->command('forensics:warm')->everyThirtyMinutes()->withoutOverlapping(60)->runInBackground()
+            ->appendOutputTo(storage_path('logs/forensics-warm.log'));
 
         // Automated Claim Verification.
         // AUTO-VERIFY-OFF-01 (17 Dec 2026, testing points 124/125): when the scheduler was switched on at go-live (16 Dec) this

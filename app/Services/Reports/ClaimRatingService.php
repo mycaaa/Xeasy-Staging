@@ -52,6 +52,9 @@ class ClaimRatingService
     {
         $db = DB::connection($this->expenseConn);
         $today = now()->toDateString();
+        // SCHED-MEM-01 (19 Dec 2026): one timestamp as text - two Carbon objects per row (VNR: about 170,000 rows a
+        // month x 8 stages) ran the nightly claims:rate out of its 1 GB in 6 s; VNR ratings were not stored since then
+        $stamp = now()->format('Y-m-d H:i:s');
         $claims = 0;
         $stored = 0;
         foreach (array_values(array_unique(array_map('intval', $months))) as $month) {
@@ -71,7 +74,7 @@ class ClaimRatingService
                         'rated_person_id' => $r['person_id'] ?: null, 'rated_person_name' => $r['person_name'],
                         'days_taken' => $r['days'], 'stars' => $r['stars'], 'from_date' => $r['from'], 'to_date' => $r['to'],
                         'rule_id' => $r['rule_id'], 'calculated_date' => $today, 'calculated_by' => $byUserId,
-                        'created_at' => now(), 'updated_at' => now(),
+                        'created_at' => $stamp, 'updated_at' => $stamp,
                     ];
                 }
             }
