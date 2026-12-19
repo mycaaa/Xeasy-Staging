@@ -29,6 +29,16 @@ class EmployeePhoto
             return $signed.'?'.http_build_query(['cid' => $company, 'ec' => $code, 'sig' => hash_hmac('sha256', "photo|{$company}|{$code}", $key)]);
         }
 
+        // PHOTO-SELF-01 (19 Dec 2026): otherwise Xeasy serves the photo itself from the HR photo store, through a link
+        // signed with its own app key (signed over the path, so http / https or host spelling cannot break it)
+        if ((string) config('app.employee_photo_bucket') !== '' && preg_match('/^[A-Za-z0-9_-]{1,20}$/', $code)) {
+            try {
+                return url(\Illuminate\Support\Facades\URL::signedRoute('employee.photo', ['cid' => $company, 'ec' => $code], null, false));
+            } catch (\Throwable $e) {
+                // route not loaded (very old cache): fall back to the old address
+            }
+        }
+
         return config('app.employee_photo_base').'/'.$company.'/'.rawurlencode($code).'.jpg';
     }
 

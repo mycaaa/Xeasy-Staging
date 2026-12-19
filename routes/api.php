@@ -12,6 +12,10 @@ use App\Http\Controllers\Api\OpenMonthExpenseDetailsApiController;
 use App\Http\Controllers\EmployeeLedgerController;
 use Illuminate\Support\Facades\Route;
 
+// PHOTO-SELF-01 (points 150 / 160): employee photo through a link signed with Xeasy's app key (no login, photos only)
+Route::get('employee-photo/{cid}/{ec}', [\App\Http\Controllers\Api\EmployeePhotoController::class, 'show'])
+    ->whereNumber('cid')->middleware(['signed:relative', 'throttle:240,1'])->name('employee.photo');
+
 // ODO-APP-01: the app token must belong to the employee in the URL (the approver)
 Route::middleware(\App\Http\Middleware\ActorMatchesRouteEmployee::class)->group(function () {
     Route::get('odo-backdate-submission/{yearId}/{employeeId}/', [OdometerBackdateController::class, 'odoBackdateSubmission']);
