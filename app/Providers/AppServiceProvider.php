@@ -25,6 +25,10 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        // PAGER-BS5-01 (point 163, 19 Dec 2026): page links in Xeasy's Bootstrap 5 look - the default (Tailwind) links
+        // showed giant arrow icons and blank space on 9 list pages (e.g. Odometer readings changed by employee)
+        \Illuminate\Pagination\Paginator::useBootstrapFive();
+
         // REM-SET-01: saved reminder settings over the config defaults
         \App\Support\ReminderSettings::load();
         // BTC-CONF-01: saved BTC settings over the config defaults
