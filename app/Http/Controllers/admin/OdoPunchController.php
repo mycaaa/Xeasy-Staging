@@ -32,7 +32,23 @@ class OdoPunchController extends Controller
             ->get(['EmployeeID', 'EmpCode', DB::raw("TRIM(CONCAT(Fname, ' ', COALESCE(Sname,''), ' ', Lname)) as name")])->keyBy('EmployeeID');
         $basePath = \App\Support\ClaimStorage::prefix($companyId);
         $s3 = app(\App\Services\S3Service::class);
-        $img = function ($f, $emp) use ($basePath, $yearId, $s3) {
+        // SCREEN-SPEED-19D: the photos of all rows are looked up on S3 at once (they were checked one by one: about 4 s)
+        $pathOf = fn ($f, $emp) => "{$basePath}/{$yearId}/{$emp}/".ltrim((string) $f, '/');
+        $want = [];
+        foreach ($rows as $r) {
+            $c = $claims[$r->exp_id] ?? null;
+            foreach ($c ? [$c->opening_filepath, $c->closing_filepath] : [] as $f) {
+                if ($f && ! filter_var($f, FILTER_VALIDATE_URL)) {
+                    $want[] = $pathOf($f, $r->emp_id);
+                }
+            }
+        }
+        try {
+            \App\Support\ClaimStorage::primeLocate($want);
+        } catch (\Throwable $e) {
+            // the one-by-one lookup below still works
+        }
+        $img = function ($f, $emp) use ($pathOf, $s3) {
             if (! $f) {
                 return null;
             }
@@ -40,7 +56,17 @@ class OdoPunchController extends Controller
                 return $f;
             }
             try {
-                return $s3->getFileViewUrl("{$basePath}/{$yearId}/{$emp}/".ltrim($f, '/'));
+                $path = $pathOf($f, $emp);
+                $found = \App\Support\ClaimStorage::locate($path);
+
+                if (! $found) {
+                    return $s3->getFileViewUrl($path);   // not settled by the batch: the usual way
+                }
+                $disk = \Illuminate\Support\Facades\Storage::disk('s3');   // found already: link made without asking S3 again
+
+                return config('filesystems.disks.s3.private_bucket')
+                    ? $disk->temporaryUrl($found, now()->addMinutes((int) config('filesystems.disks.s3.url_minutes', 60)))
+                    : $disk->url($found);
             } catch (\Throwable $e) {
                 return null;
             }
