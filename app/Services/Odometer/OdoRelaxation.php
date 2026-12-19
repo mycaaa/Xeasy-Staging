@@ -68,14 +68,21 @@ class OdoRelaxation
             if (! $from || ! $to || ! $until) {
                 continue;
             }
-            $parts[] = "(DATE({$alias}.BillDate) BETWEEN '{$from}' AND '{$to}' AND DATE({$alias}.CrDate) <= '{$until}')";
+            $scope = '';
+            if ($emp = self::ids($r->employee_ids ?? '')) {
+                $scope .= " AND {$alias}.CrBy IN (".implode(',', $emp).')';
+            }
+            if ($dep = self::ids($r->department_ids ?? '')) {
+                $scope .= " AND {$alias}.CrBy IN (SELECT EmployeeID FROM ".LateOdometer::hrims().'.hrm_employee_general WHERE DepartmentId IN ('.implode(',', $dep).'))';
+            }
+            $parts[] = "(DATE({$alias}.BillDate) BETWEEN '{$from}' AND '{$to}' AND DATE({$alias}.CrDate) <= '{$until}'{$scope})";
         }
 
         return $parts ? 'NOT ('.implode(' OR ', $parts).')' : '1=1';
     }
 
     /** Is one entry covered (odometer date, upload date)? */
-    public static function covers(string $conn, string $kind, ?string $billDate, ?string $crDate): bool
+    public static function covers(string $conn, string $kind, ?string $billDate, ?string $crDate, int $empId = 0, ?int $deptId = null): bool
     {
         $b = substr((string) $billDate, 0, 10);
         $c = substr((string) $crDate, 0, 10);
@@ -87,6 +94,15 @@ class OdoRelaxation
                 continue;
             }
             if ($b >= self::d($r->odo_from) && $b <= self::d($r->odo_to) && $c <= self::d($r->upload_until)) {
+                $emp = self::ids($r->employee_ids ?? '');
+                $dep = self::ids($r->department_ids ?? '');
+                if ($emp && ! in_array($empId, $emp, true)) {
+                    continue;
+                }
+                if ($dep && ! in_array((int) ($deptId ?? self::deptOf($empId)), $dep, true)) {
+                    continue;
+                }
+
                 return true;
             }
         }
@@ -118,6 +134,7 @@ class OdoRelaxation
             if ((int) $r->skip_approval && Schema::connection($conn)->hasColumn($t, 'Backdate_Odometer_Status')) {
                 $ids = DB::connection($conn)->table($t)->where('ClaimId', 7)->where('Backdate_Odometer_Status', 'P')
                     ->whereDate('BillDate', '>=', $from)->whereDate('BillDate', '<=', $to)->whereDate('CrDate', '<=', $until)
+                    ->when(self::scopeEmployees($r) !== null, fn ($q) => $q->whereIn('CrBy', self::scopeEmployees($r) ?: [0]))
                     ->pluck('ExpId')->map(fn ($v) => (int) $v)->all();
                 foreach (array_chunk($ids, 500) as $chunk) {
                     DB::connection($conn)->table($t)->whereIn('ExpId', $chunk)->where('Backdate_Odometer_Status', 'P')
@@ -128,7 +145,8 @@ class OdoRelaxation
             $home = DB::connection(LateOdometer::home());
             if (Schema::connection(LateOdometer::home())->hasTable('odo_late_uploads')) {
                 $q = $home->table('odo_late_uploads')->whereIn('conn', [$conn, 'mobile_'.$conn])->where('year_id', $yearId)->where('status', 'pending')
-                    ->where('bill_date', '>=', $from)->where('bill_date', '<=', $to)->where('uploaded_on', '<=', $until);
+                    ->where('bill_date', '>=', $from)->where('bill_date', '<=', $to)->where('uploaded_on', '<=', $until)
+                    ->when(self::scopeEmployees($r) !== null, fn ($w) => $w->whereIn('emp_id', self::scopeEmployees($r) ?: [0]));
                 if ((int) $r->treat_on_time) {
                     // lifted: punched like an on-time upload (OdoAutoPunch), no Punch All needed
                     $n = (clone $q)->update(['status' => 'relaxed', 'last_error' => 'special relaxation #'.$r->id, 'updated_at' => now()]);
@@ -152,6 +170,35 @@ class OdoRelaxation
         } catch (\Throwable $e) {
             return array_filter([(int) \App\Support\CurrentYear::id($conn)]);
         }
+    }
+
+    /** Comma list -> positive ints. */
+    public static function ids($v): array
+    {
+        return array_values(array_unique(array_filter(array_map('intval', explode(',', (string) $v)), fn ($x) => $x > 0)));
+    }
+
+    /** The employees a relaxation is limited to (its employees, or everyone in its departments); null = everyone. */
+    public static function scopeEmployees(object $r): ?array
+    {
+        $emp = self::ids($r->employee_ids ?? '');
+        $dep = self::ids($r->department_ids ?? '');
+        if (! $emp && ! $dep) {
+            return null;
+        }
+        if ($dep) {
+            $inDep = DB::connection('hrims')->table('hrm_employee_general')->whereIn('DepartmentId', $dep)->pluck('EmployeeID')->map(fn ($v) => (int) $v)->all();
+            $emp = $emp ? array_values(array_intersect($emp, $inDep)) : $inDep;
+        }
+
+        return $emp;
+    }
+
+    private static array $deptOf = [];
+
+    private static function deptOf(int $empId): int
+    {
+        return self::$deptOf[$empId] ??= (int) DB::connection('hrims')->table('hrm_employee_general')->where('EmployeeID', $empId)->value('DepartmentId');
     }
 
     private static function d($v): string

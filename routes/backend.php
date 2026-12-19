@@ -259,6 +259,7 @@ Route::middleware('auth')->group(function () {
     Route::middleware('permission:general_settings|odo_policy_view|odo_policy_edit')->group(function () {
         Route::get('odo-policy', [\App\Http\Controllers\admin\OdoPolicyController::class, 'index'])->name('odo.policy');
         Route::post('odo-policy/relaxation', [\App\Http\Controllers\admin\OdoPolicyController::class, 'saveRelaxation'])->middleware('throttle:20,1')->name('odo.policy.relax');
+        Route::post('odo-policy/relaxation/{id}/update', [\App\Http\Controllers\admin\OdoPolicyController::class, 'updateRelaxation'])->whereNumber('id')->middleware('throttle:20,1')->name('odo.policy.relax.update');
         Route::post('odo-policy/relaxation/{id}/end', [\App\Http\Controllers\admin\OdoPolicyController::class, 'endRelaxation'])->whereNumber('id')->middleware('throttle:20,1')->name('odo.policy.relax.end');
         Route::post('odo-policy/defaults', [\App\Http\Controllers\admin\OdoPolicyController::class, 'saveDefaults'])->middleware('throttle:30,1')->name('odo.policy.defaults');
         Route::post('odo-policy/{department}', [\App\Http\Controllers\admin\OdoPolicyController::class, 'save'])->whereNumber('department')->middleware('throttle:60,1')->name('odo.policy.save');

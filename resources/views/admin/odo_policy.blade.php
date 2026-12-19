@@ -59,36 +59,45 @@
         <div class="fw-semibold mb-1" style="color:#173B70">Special relaxation <span class="small text-muted fw-normal">(temporary – all departments of this company)</span></div>
         <div class="small text-muted mb-2" style="max-width:90ch">Odometer entries of the dates below that are uploaded on or before “Upload allowed up to” are not treated as late uploads for the ticked rule. Entries already waiting are released when you save. Approved, rejected or already punched entries are not changed.</div>
         @if ($canEdit)
-        <form id="opRelax" class="d-flex flex-wrap align-items-end gap-3 mb-2">
-            <div><label class="form-label small mb-1" for="rxFrom">Odometer date from</label><input type="date" class="form-control form-control-sm" id="rxFrom" name="odo_from" required></div>
-            <div><label class="form-label small mb-1" for="rxTo">to</label><input type="date" class="form-control form-control-sm" id="rxTo" name="odo_to" required></div>
-            <div><label class="form-label small mb-1" for="rxUntil">Upload allowed up to</label><input type="date" class="form-control form-control-sm" id="rxUntil" name="upload_until" required></div>
-            <div class="small">
-                <div class="form-check mb-1"><input class="form-check-input" type="checkbox" id="rxSkip" name="skip_approval" value="1" checked><label class="form-check-label" for="rxSkip">No late-upload approval needed</label></div>
-                <div class="form-check"><input class="form-check-input" type="checkbox" id="rxOnTime" name="treat_on_time" value="1"><label class="form-check-label" for="rxOnTime">Also treat as on time (punched by the system, no manual punching)</label></div>
+        <form id="opRelax" class="row g-2 align-items-end mb-2">
+            <div class="col-md-4"><label class="form-label small mb-1" for="rxName">Relaxation name</label><input class="form-control form-control-sm" id="rxName" name="name" maxlength="150" required placeholder="e.g. December 2026 – System Maintenance Relaxation"></div>
+            <div class="col-6 col-md-2"><label class="form-label small mb-1" for="rxFrom">Odometer date – from</label><input type="date" class="form-control form-control-sm" id="rxFrom" name="odo_from" required></div>
+            <div class="col-6 col-md-2"><label class="form-label small mb-1" for="rxTo">Odometer date – to</label><input type="date" class="form-control form-control-sm" id="rxTo" name="odo_to" required></div>
+            <div class="col-6 col-md-2"><label class="form-label small mb-1" for="rxUntil">Upload allowed up to</label><input type="date" class="form-control form-control-sm" id="rxUntil" name="upload_until" required></div>
+            <div class="col-6 col-md-2"><label class="form-label small mb-1" for="rxCo">Applicable company</label><select class="form-select form-select-sm" id="rxCo" name="companies"><option value="this">This company only</option><option value="both" selected>VNR &amp; VVNR</option></select></div>
+            <div class="col-md-4"><label class="form-label small mb-1" for="rxDept">Applicable departments <span class="text-muted">(none chosen = all)</span></label>
+                <select class="form-select form-select-sm" id="rxDept" name="departments[]" multiple size="3">@foreach ($departments as $d)<option value="{{ $d->id }}">{{ $d->department_name }}</option>@endforeach</select></div>
+            <div class="col-md-3"><label class="form-label small mb-1" for="rxEmp">Applicable employees <span class="text-muted">(codes; blank = all)</span></label><input class="form-control form-control-sm" id="rxEmp" name="employees" placeholder="e.g. 329, V2583"></div>
+            <div class="col-md-5 small">
+                <div class="form-check"><input class="form-check-input" type="checkbox" id="rxSkip" checked><label class="form-check-label" for="rxSkip">Waive additional late-upload approval</label></div>
+                <div class="form-check"><input class="form-check-input" type="checkbox" id="rxOnTime"><label class="form-check-label" for="rxOnTime">Relax regular upload timelines / override manual punching (Finance decision) – counted as on time, punched by the system</label></div>
+                <div class="form-check"><input class="form-check-input" type="checkbox" checked disabled><label class="form-check-label text-muted">Automatically expires after “Upload allowed up to”</label></div>
             </div>
-            <div style="min-width:220px;flex:1"><label class="form-label small mb-1" for="rxReason">Reason</label><input class="form-control form-control-sm" id="rxReason" name="reason" maxlength="255" placeholder="e.g. app upload problem 11–19 Dec"></div>
-            <button type="submit" class="btn btn-sm btn-primary">Add relaxation</button>
+            <div class="col-md-9"><label class="form-label small mb-1" for="rxReason">Reason for relaxation</label><input class="form-control form-control-sm" id="rxReason" name="reason" maxlength="255" required placeholder="e.g. Xeasy server maintenance and system downtime"></div>
+            <div class="col-md-3"><button type="submit" class="btn btn-sm btn-primary w-100">Save relaxation</button></div>
+            <div class="col-12 small text-muted">OCR correction, readings changed by the employee and verification are not waived by any of these.</div>
         </form>
         @endif
         <div class="table-responsive">
             <table class="table table-sm">
-                <thead><tr><th>Odometer dates</th><th>Upload allowed up to</th><th>Relaxed</th><th>Reason</th><th>Released when saved</th><th>Set by</th><th>Status</th>@if ($canEdit)<th></th>@endif</tr></thead>
+                <thead><tr><th>Name</th><th>Odometer dates</th><th>Upload allowed up to</th><th>Applies to</th><th>Relaxed</th><th>Reason</th><th>Released when saved</th><th>Set / changed by</th><th>Status</th>@if ($canEdit)<th></th>@endif</tr></thead>
                 <tbody>
                 @forelse ($relaxations as $r)
                     @php $live = (int) $r->is_active === 1 && \Carbon\Carbon::parse($r->upload_until)->endOfDay()->isFuture(); @endphp
-                    <tr>
+                    <tr data-rx="{{ $r->id }}" data-name="{{ $r->name ?? '' }}" data-reason="{{ $r->reason }}" data-until="{{ substr((string) $r->upload_until, 0, 10) }}">
+                        <td>{{ $r->name ?? '—' }}</td>
                         <td class="text-nowrap">{{ \Carbon\Carbon::parse($r->odo_from)->format('d-m-Y') }} – {{ \Carbon\Carbon::parse($r->odo_to)->format('d-m-Y') }}</td>
                         <td class="text-nowrap">{{ \Carbon\Carbon::parse($r->upload_until)->format('d-m-Y') }}</td>
-                        <td>{{ implode(', ', array_filter([(int) $r->skip_approval ? 'No approval' : null, (int) $r->treat_on_time ? 'On time (no manual punching)' : null])) }}</td>
+                        <td class="small">{{ ($r->department_names ?? '') ?: 'All departments' }}<br>{{ ($r->employee_codes ?? '') ? 'Employees: '.$r->employee_codes : 'All employees' }}</td>
+                        <td>{{ implode(', ', array_filter([(int) $r->skip_approval ? 'Approval waived' : null, (int) $r->treat_on_time ? 'On time (no manual punching)' : null])) }}</td>
                         <td>{{ $r->reason }}</td>
                         <td>{{ (int) $r->released }}</td>
-                        <td>{{ $r->created_by_name }}<div class="small text-muted">{{ \Carbon\Carbon::parse($r->created_at)->format('d-m-Y H:i') }}</div></td>
+                        <td>{{ $r->created_by_name }}<div class="small text-muted">{{ \Carbon\Carbon::parse($r->created_at)->format('d-m-Y H:i') }}</div>@if (! empty($r->updated_by_name))<div class="small text-muted">changed: {{ $r->updated_by_name }}, {{ \Carbon\Carbon::parse($r->updated_at)->format('d-m-Y H:i') }}</div>@endif</td>
                         <td>@if ((int) $r->is_active !== 1)<span class="badge bg-secondary-subtle text-secondary">Switched off</span>@elseif ($live)<span class="badge bg-success-subtle text-success">Active</span>@else<span class="badge bg-light text-muted">Ended</span>@endif</td>
-                        @if ($canEdit)<td>@if ((int) $r->is_active === 1)<button type="button" class="btn btn-sm btn-outline-danger rx-end" data-id="{{ $r->id }}">Switch off</button>@endif</td>@endif
+                        @if ($canEdit)<td class="text-nowrap">@if ((int) $r->is_active === 1)<button type="button" class="btn btn-sm btn-outline-primary rx-edit" data-id="{{ $r->id }}">Edit</button> <button type="button" class="btn btn-sm btn-outline-danger rx-end" data-id="{{ $r->id }}">Switch off</button>@endif</td>@endif
                     </tr>
                 @empty
-                    <tr><td colspan="8" class="text-muted text-center py-2">No special relaxation.</td></tr>
+                    <tr><td colspan="10" class="text-muted text-center py-2">No special relaxation.</td></tr>
                 @endforelse
                 </tbody>
             </table>
@@ -227,11 +236,25 @@ $(function () {
     $('#opRelax').on('submit', function (e) {
         e.preventDefault();
         const $f = $(this), $b = $f.find('button[type=submit]').prop('disabled', true);
-        const data = $f.serializeArray().filter(x => x.name !== 'skip_approval' && x.name !== 'treat_on_time');
+        const data = $f.serializeArray();
         data.push({name: 'skip_approval', value: $('#rxSkip').is(':checked') ? 1 : 0}, {name: 'treat_on_time', value: $('#rxOnTime').is(':checked') ? 1 : 0});
         $.ajax({url: @json(route('odo.policy.relax')), method: 'POST', data: $.param(data), headers: {'X-CSRF-TOKEN': CSRF, Accept: 'application/json'}})
             .done(r => Swal.fire({icon: 'success', title: 'Saved', text: r.message}).then(() => location.reload()))
             .fail(x => { Swal.fire('Not saved', (x.responseJSON && (Object.values(x.responseJSON.errors || {}).flat().join(' ') || x.responseJSON.message)) || 'Please try again.', 'error'); $b.prop('disabled', false); });
+    });
+    $(document).on('click', '.rx-edit', function () {
+        const $tr = $(this).closest('tr'), id = $(this).data('id');
+        const esc = v => $('<div>').text(v || '').html();
+        Swal.fire({title: 'Edit relaxation', html:
+            '<input id="rxeName" class="swal2-input" placeholder="Name" value="' + esc($tr.data('name')) + '">' +
+            '<input id="rxeReason" class="swal2-input" placeholder="Reason" value="' + esc($tr.data('reason')) + '">' +
+            '<label class="d-block small mt-2">Upload allowed up to</label><input id="rxeUntil" type="date" class="swal2-input" value="' + esc($tr.data('until')) + '">',
+            showCancelButton: true, confirmButtonText: 'Save', preConfirm: () => ({name: $('#rxeName').val(), reason: $('#rxeReason').val(), upload_until: $('#rxeUntil').val()})})
+            .then(c => { if (!c.isConfirmed) return;
+                $.ajax({url: @json(url('odo-policy/relaxation')) + '/' + id + '/update', method: 'POST', data: c.value, headers: {'X-CSRF-TOKEN': CSRF, Accept: 'application/json'}})
+                    .done(r => Swal.fire({icon: 'success', title: 'Saved', text: r.message}).then(() => location.reload()))
+                    .fail(x => Swal.fire('Not saved', (x.responseJSON && (Object.values(x.responseJSON.errors || {}).flat().join(' ') || x.responseJSON.message)) || 'Please try again.', 'error'));
+            });
     });
     $(document).on('click', '.rx-end', function () {
         const id = $(this).data('id');

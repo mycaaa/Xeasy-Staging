@@ -102,3 +102,4 @@
 2026_12_19_000061_odo_relaxations
 2026_12_19_000062_db_setup_menu
 2026_12_19_000063_s3_manager_menu_super_admin
+2026_12_19_000064_odo_relaxation_scope
