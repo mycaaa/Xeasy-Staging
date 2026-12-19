@@ -99,14 +99,14 @@ Route::middleware('auth')->group(function () {
     Route::get('api/system-notifications/summary', [SystemNotificationController::class, 'getSummary'])->name('admin.system-notifications.summary');
 
     // S3 Storage Transfer Utility & File Manager
-    Route::get('admin/s3-transfer', [S3TransferController::class, 'index'])->name('admin.s3-transfer.index');
-    Route::post('admin/s3-transfer/process', [S3TransferController::class, 'process'])->name('admin.s3-transfer.process');
-    Route::post('admin/s3-transfer/explore', [S3TransferController::class, 'explore'])->name('admin.s3-transfer.explore');
-    Route::post('admin/s3-transfer/delete', [S3TransferController::class, 'delete'])->name('admin.s3-transfer.delete');
-    Route::post('admin/s3-transfer/rename', [S3TransferController::class, 'rename'])->name('admin.s3-transfer.rename');
-    Route::post('admin/s3-transfer/create-folder', [S3TransferController::class, 'createFolder'])->name('admin.s3-transfer.create-folder');
-    Route::post('admin/s3-transfer/upload', [S3TransferController::class, 'upload'])->name('admin.s3-transfer.upload');
-    Route::post('admin/s3-transfer/bulk-delete', [S3TransferController::class, 'bulkDelete'])->name('admin.s3-transfer.bulk-delete');
+    Route::get('admin/s3-transfer', [S3TransferController::class, 'index'])->middleware('role:Super Admin')->name('admin.s3-transfer.index');
+    Route::post('admin/s3-transfer/process', [S3TransferController::class, 'process'])->middleware('role:Super Admin')->name('admin.s3-transfer.process');
+    Route::post('admin/s3-transfer/explore', [S3TransferController::class, 'explore'])->middleware('role:Super Admin')->name('admin.s3-transfer.explore');
+    Route::post('admin/s3-transfer/delete', [S3TransferController::class, 'delete'])->middleware('role:Super Admin')->name('admin.s3-transfer.delete');
+    Route::post('admin/s3-transfer/rename', [S3TransferController::class, 'rename'])->middleware('role:Super Admin')->name('admin.s3-transfer.rename');
+    Route::post('admin/s3-transfer/create-folder', [S3TransferController::class, 'createFolder'])->middleware('role:Super Admin')->name('admin.s3-transfer.create-folder');
+    Route::post('admin/s3-transfer/upload', [S3TransferController::class, 'upload'])->middleware('role:Super Admin')->name('admin.s3-transfer.upload');
+    Route::post('admin/s3-transfer/bulk-delete', [S3TransferController::class, 'bulkDelete'])->middleware('role:Super Admin')->name('admin.s3-transfer.bulk-delete');
 
     // Developer Documentation (auth-protected)
     // Route::get('developer-guide', fn() => response()->file(public_path('docs/developer-guide.html')))->name('developer.guide');

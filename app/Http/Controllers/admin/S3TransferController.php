@@ -6,9 +6,61 @@ use App\Http\Controllers\Controller;
 use App\Services\S3Service;
 use Illuminate\Http\Request;
 
+/**
+ * S3-MGR-01 (19 Dec 2026): the bucket is shared with other applications. This screen lists and changes only Xeasy's own
+ * folders (config filesystems.s3_manager_folders); any other path is refused, whatever the request says. Super Admin
+ * only (routes). Every change is logged.
+ */
 class S3TransferController extends Controller
 {
     protected $s3Service;
+
+    /** Xeasy's own top folders. */
+    public static function folders(): array
+    {
+        return array_values(array_filter(array_map(fn ($f) => trim((string) $f, '/'), (array) config('filesystems.s3_manager_folders', []))));
+    }
+
+    /** Is the path (key, s3:// or https URL) inside one of Xeasy's folders, in Xeasy's bucket? */
+    private function inside(?string $raw, bool $allowRoot = false): bool
+    {
+        $raw = trim((string) $raw);
+        if (preg_match('~^s3://([^/]+)/?(.*)$~i', $raw, $m)) {
+            if ($m[1] !== (string) config('filesystems.disks.s3.bucket')) {
+                return false;
+            }
+            $raw = $m[2];
+        } elseif (preg_match('~^https?://~i', $raw)) {
+            $host = (string) parse_url($raw, PHP_URL_HOST);
+            $bucket = (string) config('filesystems.disks.s3.bucket');
+            $path = ltrim((string) parse_url($raw, PHP_URL_PATH), '/');
+            if (! str_starts_with($host, $bucket.'.') && ! str_starts_with($path, $bucket.'/')) {
+                return false;   // another bucket or site
+            }
+        }
+        $key = trim($this->s3Service->parseS3Key($raw), '/');
+        if ($key === '') {
+            return $allowRoot;
+        }
+        if (str_contains($key, '..')) {
+            return false;
+        }
+        $top = explode('/', $key)[0];
+
+        return in_array($top, self::folders(), true);
+    }
+
+    private function refuse(string $what)
+    {
+        \Illuminate\Support\Facades\Log::warning('S3-MGR-01 refused', ['what' => $what, 'user' => auth()->id()]);
+
+        return response()->json(['success' => false, 'message' => 'Only Xeasy\'s own folders ('.implode(', ', self::folders()).') can be used here.'], 403);
+    }
+
+    private function audit(string $action, array $data): void
+    {
+        \Illuminate\Support\Facades\Log::info('S3-MGR-01 '.$action, $data + ['user' => auth()->id()]);
+    }
 
     public function __construct(S3Service $s3Service)
     {
@@ -67,7 +119,12 @@ class S3TransferController extends Controller
                 if (count($parts) === 2) {
                     $src = trim($parts[0]);
                     $tgt = trim($parts[1]);
-                    $res = $this->s3Service->transferPath($src, $tgt, $isMove);
+                    $res = ($this->inside($src) && $this->inside($tgt))
+                        ? $this->s3Service->transferPath($src, $tgt, $isMove)
+                        : ['success' => false, 'message' => 'Only Xeasy\'s own folders can be used here.'];
+                    if (! empty($res['success'])) {
+                        $this->audit($isMove ? 'move' : 'copy', ['from' => $src, 'to' => $tgt]);
+                    }
                     $results[] = [
                         'line' => $line,
                         'source' => $src,
@@ -117,6 +174,14 @@ class S3TransferController extends Controller
         $source = $request->input('source_path');
         $target = $request->input('target_path');
 
+        if (! $this->inside($source) || ! $this->inside($target)) {
+            if ($request->ajax() || $request->wantsJson()) {
+                return $this->refuse('transfer '.$source.' -> '.$target);
+            }
+
+            return back()->withInput()->with('error_message', 'Only Xeasy\'s own folders ('.implode(', ', self::folders()).') can be used here.');
+        }
+        $this->audit($isMove ? 'move' : 'copy', ['from' => $source, 'to' => $target]);
         $result = $this->s3Service->transferPath($source, $target, $isMove);
 
         if ($request->ajax() || $request->wantsJson()) {
@@ -140,7 +205,30 @@ class S3TransferController extends Controller
         $continuationToken = $request->input('continuation_token');
         $forceRefresh = filter_var($request->input('refresh', false), FILTER_VALIDATE_BOOLEAN);
 
+        if (! $this->inside($prefix, true)) {
+            return $this->refuse('explore '.$prefix);
+        }
         $data = $this->s3Service->listContentsPaginated($prefix, $limit, $continuationToken, $forceRefresh);
+        if (trim($this->s3Service->parseS3Key($prefix), '/') === '' && is_array($data)) {
+            // bucket root: only Xeasy's folders, no loose files of other applications
+            $keep = self::folders();
+            foreach (['folders', 'directories', 'dirs'] as $k) {
+                if (isset($data[$k]) && is_array($data[$k])) {
+                    $data[$k] = array_values(array_filter($data[$k], function ($d) use ($keep) {
+                        $name = is_array($d) ? (string) ($d['name'] ?? $d['path'] ?? $d['prefix'] ?? '') : (string) $d;
+
+                        return in_array(explode('/', trim($name, '/'))[0], $keep, true) || in_array(trim(basename(rtrim($name, '/')), '/'), $keep, true);
+                    }));
+                }
+            }
+            foreach (['files', 'objects'] as $k) {
+                if (isset($data[$k])) {
+                    $data[$k] = [];
+                }
+            }
+            $data['is_truncated'] = false;
+            $data['next_token'] = null;
+        }
 
         return response()->json($data);
     }
@@ -157,6 +245,11 @@ class S3TransferController extends Controller
 
         $path = $request->input('path');
         $isFolder = filter_var($request->input('is_folder', false), FILTER_VALIDATE_BOOLEAN);
+        // a top folder itself (Expense/, xeasy/...) is never deleted from here
+        if (! $this->inside($path) || in_array(trim($this->s3Service->parseS3Key($path), '/'), self::folders(), true)) {
+            return $this->refuse('delete '.$path);
+        }
+        $this->audit('delete', ['path' => $path, 'folder' => $isFolder]);
 
         if ($isFolder) {
             $result = $this->s3Service->deleteFolder($path);
@@ -182,6 +275,10 @@ class S3TransferController extends Controller
         $newName = $request->input('new_name');
         $isFolder = filter_var($request->input('is_folder', false), FILTER_VALIDATE_BOOLEAN);
 
+        if (! $this->inside($oldPath) || in_array(trim($this->s3Service->parseS3Key($oldPath), '/'), self::folders(), true) || str_contains($newName, '/') || str_contains($newName, '..')) {
+            return $this->refuse('rename '.$oldPath);
+        }
+        $this->audit('rename', ['path' => $oldPath, 'to' => $newName]);
         $result = $this->s3Service->renameItem($oldPath, $newName, $isFolder);
 
         return response()->json($result);
@@ -200,6 +297,10 @@ class S3TransferController extends Controller
         $prefix = (string) ($request->input('prefix') ?? '');
         $folderName = $request->input('folder_name');
 
+        if (! $this->inside($prefix) || str_contains($folderName, '/') || str_contains($folderName, '..')) {
+            return $this->refuse('create folder in '.$prefix);
+        }
+        $this->audit('create-folder', ['prefix' => $prefix, 'name' => $folderName]);
         $result = $this->s3Service->createFolder($prefix, $folderName);
 
         return response()->json($result);
@@ -219,6 +320,10 @@ class S3TransferController extends Controller
         $prefix = (string) ($request->input('prefix') ?? '');
         $files = $request->file('files', []);
 
+        if (! $this->inside($prefix)) {
+            return $this->refuse('upload to '.$prefix);
+        }
+        $this->audit('upload', ['prefix' => $prefix, 'files' => count($files)]);
         $result = $this->s3Service->uploadToPrefix($prefix, $files);
 
         return response()->json($result);
@@ -234,6 +339,13 @@ class S3TransferController extends Controller
         ]);
 
         $items = $request->input('items', []);
+        foreach ($items as $it) {
+            $p = is_array($it) ? (string) ($it['path'] ?? $it['key'] ?? '') : (string) $it;
+            if (! $this->inside($p) || in_array(trim($this->s3Service->parseS3Key($p), '/'), self::folders(), true)) {
+                return $this->refuse('bulk delete '.$p);
+            }
+        }
+        $this->audit('bulk-delete', ['items' => count($items)]);
         $result = $this->s3Service->bulkDelete($items);
 
         return response()->json($result);

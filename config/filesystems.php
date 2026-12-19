@@ -9,6 +9,9 @@ return [
         11 => env('CLAIM_FILES_PREFIX_VVNR', 'xeasy_vvnr'),
     ],
     'claim_prefix_default' => env('CLAIM_FILES_PREFIX_DEFAULT', 'xeasy'),
+    // S3-MGR-01 (19 Dec 2026): the bucket is shared with other applications (Connect, Recruitment, vendor documents...);
+    // File Storage (S3) shows and changes only Xeasy's own folders
+    's3_manager_folders' => array_values(array_filter(array_map('trim', explode(',', (string) env('S3_MANAGER_FOLDERS', 'Expense,VVNR_Expense,xeasy,xeasy_vvnr'))))),
     // look for a file under the other folders when it is not at the path asked for
     'claim_resolve' => env('CLAIM_FILES_RESOLVE', true),
 
