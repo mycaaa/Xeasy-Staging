@@ -64,6 +64,10 @@ class EmployeePhoto
             return session('profile_img') ?: asset('assets/images/users/avatar-1.jpg');
         }
         $url = session('profile_img_v2');
+        // PHOTO-SELF-01: a session from before 19 Dec still holds the old HRIMS address (blank since HRIMS's M-09) - make it again
+        if ($url && ! str_contains((string) $url, '/employee-photo/') && (! str_contains((string) $url, 'no_user.png') || trim((string) session('emp_code')) !== '')) {
+            $url = null;
+        }
         if (! $url) {
             $company = self::hrCompany((int) session('employee_id')) ?? (int) session('company_id', 1);
             $url = self::url((string) session('emp_code'), $company);
