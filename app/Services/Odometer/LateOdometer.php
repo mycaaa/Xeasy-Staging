@@ -191,6 +191,11 @@ class LateOdometer
     public static function claims(string $conn, int $yearId, ?int $month = null, ?array $expIds = null, bool $lateOnly = true, ?string $uploadedFrom = null)
     {
         [$grp, $allowed] = self::groupSql($conn);
+        // point 164: an entry covered by a special relaxation marked 'treat as on time' counts as uploaded in time
+        $notRelaxed = OdoRelaxation::notCoveredSql($conn, 'late');
+        if ($notRelaxed !== '1=1') {
+            $allowed = "(CASE WHEN {$notRelaxed} THEN ({$allowed}) ELSE 3650 END)";
+        }
         $q = DB::connection($conn)->table("y{$yearId}_expenseclaims as e")
             ->leftJoin(self::hrims().'.hrm_employee_general as g', 'g.EmployeeID', '=', 'e.CrBy')
             ->where('e.ClaimId', 7)

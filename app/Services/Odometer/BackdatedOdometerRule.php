@@ -64,7 +64,9 @@ class BackdatedOdometerRule
                 ->whereNull('e.Backdate_Odometer_Status')
                 ->whereNotNull('e.BillDate')->where('e.BillDate', '>', '0000-00-00')
                 ->whereDate('e.CrDate', '>=', $s->effective_date)
-                ->whereRaw('DATEDIFF(e.CrDate, e.BillDate) > ?', [(int) $s->delayed_day]);
+                ->whereRaw('DATEDIFF(e.CrDate, e.BillDate) > ?', [(int) $s->delayed_day])
+                // point 164: not when a special relaxation (Odometer Policy & Approval Settings) covers the entry
+                ->whereRaw(OdoRelaxation::notCoveredSql($conn, 'approval'));
             if ($verticals) {
                 $q->whereIn('g.EmpVertical', $verticals);
             }

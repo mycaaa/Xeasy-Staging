@@ -53,6 +53,49 @@
         </form>
     </div>
 
+    {{-- Point 164 (19 Dec 2026): special relaxation of upload timelines --}}
+    @if ($relaxReady)
+    <div class="op-box p-3 mb-3">
+        <div class="fw-semibold mb-1" style="color:#173B70">Special relaxation <span class="small text-muted fw-normal">(temporary – all departments of this company)</span></div>
+        <div class="small text-muted mb-2" style="max-width:90ch">Odometer entries of the dates below that are uploaded on or before “Upload allowed up to” are not treated as late uploads for the ticked rule. Entries already waiting are released when you save. Approved, rejected or already punched entries are not changed.</div>
+        @if ($canEdit)
+        <form id="opRelax" class="d-flex flex-wrap align-items-end gap-3 mb-2">
+            <div><label class="form-label small mb-1" for="rxFrom">Odometer date from</label><input type="date" class="form-control form-control-sm" id="rxFrom" name="odo_from" required></div>
+            <div><label class="form-label small mb-1" for="rxTo">to</label><input type="date" class="form-control form-control-sm" id="rxTo" name="odo_to" required></div>
+            <div><label class="form-label small mb-1" for="rxUntil">Upload allowed up to</label><input type="date" class="form-control form-control-sm" id="rxUntil" name="upload_until" required></div>
+            <div class="small">
+                <div class="form-check mb-1"><input class="form-check-input" type="checkbox" id="rxSkip" name="skip_approval" value="1" checked><label class="form-check-label" for="rxSkip">No late-upload approval needed</label></div>
+                <div class="form-check"><input class="form-check-input" type="checkbox" id="rxOnTime" name="treat_on_time" value="1"><label class="form-check-label" for="rxOnTime">Also treat as on time (punched by the system, no manual punching)</label></div>
+            </div>
+            <div style="min-width:220px;flex:1"><label class="form-label small mb-1" for="rxReason">Reason</label><input class="form-control form-control-sm" id="rxReason" name="reason" maxlength="255" placeholder="e.g. app upload problem 11–19 Dec"></div>
+            <button type="submit" class="btn btn-sm btn-primary">Add relaxation</button>
+        </form>
+        @endif
+        <div class="table-responsive">
+            <table class="table table-sm">
+                <thead><tr><th>Odometer dates</th><th>Upload allowed up to</th><th>Relaxed</th><th>Reason</th><th>Released when saved</th><th>Set by</th><th>Status</th>@if ($canEdit)<th></th>@endif</tr></thead>
+                <tbody>
+                @forelse ($relaxations as $r)
+                    @php $live = (int) $r->is_active === 1 && \Carbon\Carbon::parse($r->upload_until)->endOfDay()->isFuture(); @endphp
+                    <tr>
+                        <td class="text-nowrap">{{ \Carbon\Carbon::parse($r->odo_from)->format('d-m-Y') }} – {{ \Carbon\Carbon::parse($r->odo_to)->format('d-m-Y') }}</td>
+                        <td class="text-nowrap">{{ \Carbon\Carbon::parse($r->upload_until)->format('d-m-Y') }}</td>
+                        <td>{{ implode(', ', array_filter([(int) $r->skip_approval ? 'No approval' : null, (int) $r->treat_on_time ? 'On time (no manual punching)' : null])) }}</td>
+                        <td>{{ $r->reason }}</td>
+                        <td>{{ (int) $r->released }}</td>
+                        <td>{{ $r->created_by_name }}<div class="small text-muted">{{ \Carbon\Carbon::parse($r->created_at)->format('d-m-Y H:i') }}</div></td>
+                        <td>@if ((int) $r->is_active !== 1)<span class="badge bg-secondary-subtle text-secondary">Switched off</span>@elseif ($live)<span class="badge bg-success-subtle text-success">Active</span>@else<span class="badge bg-light text-muted">Ended</span>@endif</td>
+                        @if ($canEdit)<td>@if ((int) $r->is_active === 1)<button type="button" class="btn btn-sm btn-outline-danger rx-end" data-id="{{ $r->id }}">Switch off</button>@endif</td>@endif
+                    </tr>
+                @empty
+                    <tr><td colspan="8" class="text-muted text-center py-2">No special relaxation.</td></tr>
+                @endforelse
+                </tbody>
+            </table>
+        </div>
+    </div>
+    @endif
+
     <div class="op-box mb-3">
         <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 p-2 border-bottom">
             <div class="fw-semibold ps-1" style="color:#173B70">Department-wise settings</div>
@@ -108,12 +151,13 @@
                 <tbody>
                 @php
                     $labels = ['auto_punch_days' => 'Permitted upload days', 'approval_required' => 'Approval required', 'delayed_day' => 'Approval needed after (days)',
-                        'approval_type' => 'Approval authority', 'manual_punch_required' => 'Manual punching', 'is_active' => 'Status', 'effective_date' => 'Effective from'];
+                        'approval_type' => 'Approval authority', 'manual_punch_required' => 'Manual punching', 'is_active' => 'Status', 'effective_date' => 'Effective from', 'relaxation' => 'Special relaxation'];
                     $show = function ($f, $v) use ($approvers) {
                         if ($v === null || $v === '') return $f === 'auto_punch_days' ? 'default' : '—';
                         if (in_array($f, ['approval_required', 'manual_punch_required'], true)) return (int) $v ? 'Yes' : 'No';
                         if ($f === 'is_active') return (int) $v ? 'Active' : 'Inactive';
                         if ($f === 'approval_type') return $approvers[$v] ?? $v;
+                        if ($f === 'relaxation') return $v;
                         return $v;
                     };
                 @endphp
@@ -178,6 +222,25 @@ $(function () {
         $.ajax({url: @json(route('odo.policy.defaults')), method: 'POST', data: $(this).serialize(), headers: {'X-CSRF-TOKEN': CSRF, Accept: 'application/json'}})
             .done(r => Swal.fire({icon: 'success', title: 'Saved', text: r.message}).then(() => location.reload()))
             .fail(x => Swal.fire('Not saved', (x.responseJSON && (Object.values(x.responseJSON.errors || {}).flat().join(' ') || x.responseJSON.message)) || 'Please try again.', 'error'));
+    });
+    // point 164: special relaxation
+    $('#opRelax').on('submit', function (e) {
+        e.preventDefault();
+        const $f = $(this), $b = $f.find('button[type=submit]').prop('disabled', true);
+        const data = $f.serializeArray().filter(x => x.name !== 'skip_approval' && x.name !== 'treat_on_time');
+        data.push({name: 'skip_approval', value: $('#rxSkip').is(':checked') ? 1 : 0}, {name: 'treat_on_time', value: $('#rxOnTime').is(':checked') ? 1 : 0});
+        $.ajax({url: @json(route('odo.policy.relax')), method: 'POST', data: $.param(data), headers: {'X-CSRF-TOKEN': CSRF, Accept: 'application/json'}})
+            .done(r => Swal.fire({icon: 'success', title: 'Saved', text: r.message}).then(() => location.reload()))
+            .fail(x => { Swal.fire('Not saved', (x.responseJSON && (Object.values(x.responseJSON.errors || {}).flat().join(' ') || x.responseJSON.message)) || 'Please try again.', 'error'); $b.prop('disabled', false); });
+    });
+    $(document).on('click', '.rx-end', function () {
+        const id = $(this).data('id');
+        Swal.fire({icon: 'question', title: 'Switch off this relaxation?', text: 'Uploads from now on follow the normal rule. Entries already released stay released.', showCancelButton: true, confirmButtonText: 'Switch off'})
+            .then(c => { if (!c.isConfirmed) return;
+                $.ajax({url: @json(url('odo-policy/relaxation')) + '/' + id + '/end', method: 'POST', headers: {'X-CSRF-TOKEN': CSRF, Accept: 'application/json'}})
+                    .done(r => Swal.fire({icon: 'success', title: 'Done', text: r.message}).then(() => location.reload()))
+                    .fail(x => Swal.fire('Not changed', (x.responseJSON && x.responseJSON.message) || 'Please try again.', 'error'));
+            });
     });
     const filter = () => {
         const q = $('#opFind').val().toLowerCase().trim(), only = $('#opOnlySet').is(':checked');

@@ -70,6 +70,9 @@ class LateReason
                 $out[(int) $r->ExpId] = "{$head} Not approved by ".self::finalApprover($conn, (int) $r->CrBy).'.';
             } elseif ($approval === 'A') {
                 $out[(int) $r->ExpId] = "{$head} Approved by ".self::finalApprover($conn, (int) $r->CrBy).'; being processed.';
+            } elseif (OdoRelaxation::covers($conn, 'approval', (string) $r->BillDate, (string) $r->CrDate)) {
+                // point 164: special relaxation - no approval needed
+                $out[(int) $r->ExpId] = "{$head} No approval needed (special relaxation); being processed.";
             } elseif ($hold === 'to_verify') {
                 $out[(int) $r->ExpId] = "{$head} The readings are being checked.";
             } else {

@@ -113,6 +113,10 @@ class OdoPolicyController extends Controller
             'scmFunctions' => (string) ($late->scm_functions ?? 'Supply Chain'),
             'scmApprover' => $this->employeeLabel((int) ($late->scm_approver_emp ?? 0)),
             'hasScmApprover' => Schema::connection(LateOdometer::home())->hasColumn('odo_late_settings', 'scm_approver_emp'),
+            // point 164: special relaxations
+            'relaxReady' => \App\Services\Odometer\OdoRelaxation::ready($conn),
+            'relaxations' => \App\Services\Odometer\OdoRelaxation::ready($conn)
+                ? DB::connection($conn)->table('odo_relaxations')->orderByDesc('id')->limit(50)->get() : collect(),
         ]);
     }
 
@@ -240,5 +244,69 @@ class OdoPolicyController extends Controller
         LateOdometer::flush();
 
         return response()->json(['success' => true, 'message' => 'Defaults saved.']);
+    }
+
+    /** Point 164: add a special relaxation (and release the entries it covers that are already waiting). */
+    public function saveRelaxation(Request $request)
+    {
+        abort_unless($this->canEdit(), 403, 'Only Finance Super Admin can change the odometer policy.');
+        $conn = $this->conn();
+        abort_unless(\App\Services\Odometer\OdoRelaxation::ready($conn), 409, 'Run the database update first (special relaxation).');
+        $v = $request->validate([
+            'odo_from' => 'required|date', 'odo_to' => 'required|date|after_or_equal:odo_from',
+            'upload_until' => 'required|date|after_or_equal:odo_to', 'reason' => 'nullable|string|max:255',
+            'skip_approval' => 'nullable|boolean', 'treat_on_time' => 'nullable|boolean',
+        ], ['odo_to.after_or_equal' => 'Odometer date "to" cannot be before "from".', 'upload_until.after_or_equal' => 'Upload allowed up to must be on or after the last odometer date.']);
+        $skip = (int) $request->boolean('skip_approval', true);
+        $onTime = (int) $request->boolean('treat_on_time');
+        if (! $skip && ! $onTime) {
+            return response()->json(['success' => false, 'message' => 'Tick at least one relaxation.'], 422);
+        }
+        $user = auth()->user();
+        $db = DB::connection($conn);
+        $id = $db->table('odo_relaxations')->insertGetId([
+            'odo_from' => $v['odo_from'], 'odo_to' => $v['odo_to'], 'upload_until' => $v['upload_until'],
+            'skip_approval' => $skip, 'treat_on_time' => $onTime, 'reason' => $v['reason'] ?? null, 'is_active' => 1,
+            'created_by' => $user->id, 'created_by_name' => mb_substr((string) $user->name, 0, 150), 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        \App\Services\Odometer\OdoRelaxation::flush();
+        $row = $db->table('odo_relaxations')->where('id', $id)->first();
+        $released = \App\Services\Odometer\OdoRelaxation::release($conn, $row);
+        $db->table('odo_relaxations')->where('id', $id)->update(['released' => $released]);
+        $text = self::relaxText($row);
+        $db->table('odo_policy_history')->insert(['department_id' => 0, 'department_name' => 'Special relaxation #'.$id, 'field' => 'relaxation',
+            'old_value' => '', 'new_value' => mb_substr($text, 0, 120), 'effective_date' => now()->toDateString(),
+            'changed_by' => $user->id, 'changed_by_name' => mb_substr((string) $user->name, 0, 150), 'created_at' => now()]);
+        \Illuminate\Support\Facades\Log::info('ODO-RELAX-01 saved', ['conn' => $conn, 'id' => $id, 'released' => $released, 'by' => $user->id]);
+
+        return response()->json(['success' => true, 'message' => 'Relaxation saved: '.$text.'.'
+            .($released ? " {$released} entr".($released === 1 ? 'y' : 'ies').' already waiting were released.' : '')]);
+    }
+
+    /** Point 164: switch a relaxation off (uploads after this follow the normal rule again; released entries stay released). */
+    public function endRelaxation(int $id)
+    {
+        abort_unless($this->canEdit(), 403, 'Only Finance Super Admin can change the odometer policy.');
+        $conn = $this->conn();
+        $db = DB::connection($conn);
+        $row = $db->table('odo_relaxations')->where('id', $id)->first();
+        abort_unless($row && (int) $row->is_active === 1, 404, 'This relaxation is not active.');
+        $user = auth()->user();
+        $db->table('odo_relaxations')->where('id', $id)->update(['is_active' => 0, 'updated_by' => $user->id,
+            'updated_by_name' => mb_substr((string) $user->name, 0, 150), 'updated_at' => now()]);
+        $db->table('odo_policy_history')->insert(['department_id' => 0, 'department_name' => 'Special relaxation #'.$id, 'field' => 'relaxation',
+            'old_value' => mb_substr(self::relaxText($row), 0, 120), 'new_value' => 'Switched off', 'effective_date' => now()->toDateString(),
+            'changed_by' => $user->id, 'changed_by_name' => mb_substr((string) $user->name, 0, 150), 'created_at' => now()]);
+        \App\Services\Odometer\OdoRelaxation::flush();
+
+        return response()->json(['success' => true, 'message' => 'Relaxation switched off.']);
+    }
+
+    public static function relaxText(object $r): string
+    {
+        $f = fn ($d) => \Carbon\Carbon::parse($d)->format('d-m-Y');
+
+        return 'Odometer '.$f($r->odo_from).' to '.$f($r->odo_to).', uploaded up to '.$f($r->upload_until).': '
+            .implode(' + ', array_filter([(int) $r->skip_approval ? 'no approval' : null, (int) $r->treat_on_time ? 'on time (no manual punching)' : null]));
     }
 }
