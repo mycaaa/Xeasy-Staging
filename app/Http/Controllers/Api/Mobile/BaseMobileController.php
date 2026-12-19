@@ -19,7 +19,10 @@ abstract class BaseMobileController extends Controller
         // Force PDO to return all values as strings (matching legacy mysqli_fetch_assoc behavior)
         // mobile_expense = test/separate DB for mobile APIs
         // hrims = shared with web (same DB)
-        $connections = ['mobile_expense', 'hrims'];
+        // APP-STR-01 (19 Dec 2026, points 155 / 159): VVNR and Nursery were missing here, so their lists came back with
+        // numbers ("ExpId":164805) where the app expects text - the app's parser failed and the screen kept loading
+        // (V2583: Opened Months, November / December). Same text values as VNR always had.
+        $connections = ['mobile_expense', 'mobile_expense_vvnr', 'mobile_expense_nursery', 'hrims'];
         foreach ($connections as $connName) {
             try {
                 $pdo = DB::connection($connName)->getPdo();
