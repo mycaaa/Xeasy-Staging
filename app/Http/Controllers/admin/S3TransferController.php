@@ -120,7 +120,7 @@ class S3TransferController extends Controller
                     $src = trim($parts[0]);
                     $tgt = trim($parts[1]);
                     $res = ($this->inside($src) && $this->inside($tgt))
-                        ? $this->s3Service->transferPath($src, $tgt, $isMove)
+                        ? $this->s3Service->transferPath($src, $tgt, $isMove, true)
                         : ['success' => false, 'message' => 'Only Xeasy\'s own folders can be used here.'];
                     if (! empty($res['success'])) {
                         $this->audit($isMove ? 'move' : 'copy', ['from' => $src, 'to' => $tgt]);
@@ -182,7 +182,7 @@ class S3TransferController extends Controller
             return back()->withInput()->with('error_message', 'Only Xeasy\'s own folders ('.implode(', ', self::folders()).') can be used here.');
         }
         $this->audit($isMove ? 'move' : 'copy', ['from' => $source, 'to' => $target]);
-        $result = $this->s3Service->transferPath($source, $target, $isMove);
+        $result = $this->s3Service->transferPath($source, $target, $isMove, true);
 
         if ($request->ajax() || $request->wantsJson()) {
             return response()->json($result);
@@ -238,6 +238,10 @@ class S3TransferController extends Controller
      */
     public function delete(Request $request)
     {
+        // S3-MGR-02 (19 Dec 2026, decision): no delete or rename from this screen - claim bills and odometer photos are
+        // audit evidence. Open and transfer stay.
+        return response()->json(['success' => false, 'message' => 'Delete and rename are switched off on this screen (claim files are audit evidence).'], 403);
+
         $request->validate([
             'path' => 'required|string',
             'is_folder' => 'nullable|boolean',
@@ -265,6 +269,10 @@ class S3TransferController extends Controller
      */
     public function rename(Request $request)
     {
+        // S3-MGR-02 (19 Dec 2026, decision): no delete or rename from this screen - claim bills and odometer photos are
+        // audit evidence. Open and transfer stay.
+        return response()->json(['success' => false, 'message' => 'Delete and rename are switched off on this screen (claim files are audit evidence).'], 403);
+
         $request->validate([
             'old_path' => 'required|string',
             'new_name' => 'required|string',
@@ -323,6 +331,14 @@ class S3TransferController extends Controller
         if (! $this->inside($prefix)) {
             return $this->refuse('upload to '.$prefix);
         }
+        // S3-MGR-02: an upload never replaces an existing file (that would erase the original)
+        $base = trim($this->s3Service->parseS3Key($prefix), '/');
+        foreach ($files as $f) {
+            $key = ($base !== '' ? $base.'/' : '').$f->getClientOriginalName();
+            if (\Illuminate\Support\Facades\Storage::disk('s3')->exists($key)) {
+                return response()->json(['success' => false, 'message' => 'A file named '.$f->getClientOriginalName().' is already there; uploads do not replace files. Rename the file first.'], 409);
+            }
+        }
         $this->audit('upload', ['prefix' => $prefix, 'files' => count($files)]);
         $result = $this->s3Service->uploadToPrefix($prefix, $files);
 
@@ -334,6 +350,10 @@ class S3TransferController extends Controller
      */
     public function bulkDelete(Request $request)
     {
+        // S3-MGR-02 (19 Dec 2026, decision): no delete or rename from this screen - claim bills and odometer photos are
+        // audit evidence. Open and transfer stay.
+        return response()->json(['success' => false, 'message' => 'Delete and rename are switched off on this screen (claim files are audit evidence).'], 403);
+
         $request->validate([
             'items' => 'required|array|min:1',
         ]);

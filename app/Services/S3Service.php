@@ -140,7 +140,7 @@ class S3Service
      * @param bool $isMove True for move, false for copy
      * @return array
      */
-    public function transferPath(string $sourceInput, string $targetInput, bool $isMove = false): array
+    public function transferPath(string $sourceInput, string $targetInput, bool $isMove = false, bool $noOverwrite = false): array
     {
         try {
             $sourceKey = $this->parseS3Key($sourceInput);
@@ -167,6 +167,10 @@ class S3Service
                     $finalTargetKey = $targetKey;
                 }
 
+                // S3-MGR-02: from the File Storage screen a transfer never replaces a file that is already there
+                if ($noOverwrite && $this->disk->exists($finalTargetKey)) {
+                    return ['success' => false, 'message' => "A file is already at {$finalTargetKey}; transfers do not replace files."];
+                }
                 $copied = $this->copyFileWithFallback($sourceKey, $finalTargetKey);
                 if (!$copied) {
                     return ['success' => false, 'message' => "Failed to copy {$sourceKey} to {$finalTargetKey}."];
@@ -225,6 +229,10 @@ class S3Service
                 }
 
                 $destKey = $targetPrefix . $relative;
+                if ($noOverwrite && $this->disk->exists($destKey)) {
+                    $failedFiles[] = $file . ' (a file is already at the target; not replaced)';
+                    continue;
+                }
 
                 $copied = $this->copyFileWithFallback($file, $destKey);
                 if ($copied) {

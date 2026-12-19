@@ -317,15 +317,13 @@
                         </div>
 
                         <!-- Bulk Actions Banner (Hidden until items selected) -->
-                        <div id="bulkActionsBar" class="alert alert-warning py-2 px-3 mb-3 d-none align-items-center justify-content-between shadow-sm">
+                        {{-- S3-MGR-02 (19 Dec 2026): delete, bulk delete and rename removed - claim bills and odometer photos are audit evidence --}}
+                        <div id="bulkActionsBar" class="alert alert-warning py-2 px-3 mb-3 d-none align-items-center justify-content-between shadow-sm" style="display:none!important">
                             <div class="d-flex align-items-center gap-2">
                                 <i class="ri-checkbox-circle-fill text-warning fs-18"></i>
                                 <span class="fw-semibold text-dark" id="bulkSelectedText">0 items selected</span>
                             </div>
                             <div class="d-flex gap-2">
-                                <button type="button" class="btn btn-sm btn-danger px-3" onclick="confirmBulkDelete()">
-                                    <i class="ri-delete-bin-line me-1"></i> Bulk Delete Selected
-                                </button>
                                 <button type="button" class="btn btn-sm btn-outline-secondary" onclick="clearExplorerSelections()">
                                     <i class="ri-close-line me-1"></i> Clear
                                 </button>
@@ -1135,14 +1133,8 @@ function renderExplorerRows(filterText) {
                         <button class="btn btn-outline-primary py-0 px-2 fs-12" onclick="loadS3Explorer('${safePath}/')" title="Open Folder">
                             <i class="ri-folder-open-line"></i> Open
                         </button>
-                        <button class="btn btn-outline-secondary py-0 px-2 fs-12" onclick="promptRenameFolder('${safePath}/', '${safeName}')" title="Rename Folder">
-                            <i class="ri-edit-line"></i> Rename
-                        </button>
                         <button class="btn btn-outline-info py-0 px-2 fs-12" onclick="openTransferModal('${safePath}/', true)" title="Transfer / Move Folder">
                             <i class="ri-swap-line"></i> Transfer
-                        </button>
-                        <button class="btn btn-outline-danger py-0 px-2 fs-12" onclick="confirmDeleteFolder('${safePath}/', '${safeName}')" title="Delete Folder">
-                            <i class="ri-delete-bin-line"></i>
                         </button>
                     </div>
                 </td>
@@ -1182,14 +1174,8 @@ function renderExplorerRows(filterText) {
                         <a href="${safeUrl}" target="_blank" download class="btn btn-soft-secondary py-0 px-2 fs-12" title="Download File">
                             <i class="ri-download-2-line"></i>
                         </a>
-                        <button class="btn btn-soft-primary py-0 px-2 fs-12" onclick="promptRenameFile('${safePath}', '${safeName}')" title="Rename File">
-                            <i class="ri-edit-line"></i>
-                        </button>
                         <button class="btn btn-soft-primary py-0 px-2 fs-12" onclick="openTransferModal('${safePath}', false)" title="Transfer / Move File">
                             <i class="ri-swap-line"></i>
-                        </button>
-                        <button class="btn btn-soft-danger py-0 px-2 fs-12" onclick="confirmDeleteFile('${safePath}', '${safeName}')" title="Delete File">
-                            <i class="ri-delete-bin-line"></i>
                         </button>
                     </div>
                 </td>
