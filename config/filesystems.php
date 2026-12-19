@@ -91,6 +91,9 @@ return [
             // S3-SEC-01: bucket with public access blocked -> files are shown through signed links that expire
             'private_bucket' => (bool) env('AWS_PRIVATE_BUCKET', false),
             'url_minutes' => (int) env('AWS_URL_MINUTES', 60),
+            // S3-TIMEOUT-01 (19 Dec 2026): without limits a stalled S3 connection held app lists (Drafts, Closed months)
+            // for about 4.4 minutes (262-265 s, four times on 19 Dec). 60 s still allows a 10 MB photo upload.
+            'http' => ['connect_timeout' => 5, 'timeout' => 60],
         ],
         'hrims_s3' => [
             'driver' => 's3',
