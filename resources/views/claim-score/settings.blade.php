@@ -36,6 +36,13 @@
                     <label class="d-flex gap-2 py-1 border-bottom"><input type="checkbox" class="form-check-input mt-1" name="params[{{ $pk }}]" value="1" @checked(! empty($S['params'][$pk])) @disabled(! $q[4])>
                         <span><b class="small">{{ $q[1] }}</b>@if (! $q[4]) <span class="chip warn">no data yet</span>@endif<br><span class="small muted">{{ $q[2] }} · source {{ $q[3] }}</span></span></label>
                 @endif @endforeach</div>@endforeach</div></div>
+        {{-- point 165: badge settings --}}
+        <div class="card2"><div class="card-h"><h3>Badge settings</h3><span class="muted small">Tick to show the badge on the employee's Claim Score (web and app). Badge counts follow the badges shown.</span></div>
+            <div class="g2">@foreach (\App\Services\ClaimScore\ClaimScoreService::BADGES as $bk => $b)
+                <label class="d-flex gap-2 py-1 border-bottom"><input type="checkbox" class="form-check-input mt-1" name="badges[{{ $bk }}]" value="1" @checked(! array_key_exists($bk, $S['badges'] ?? []) || ! empty($S['badges'][$bk]))>
+                    <span><b class="small">{{ $b[0] }}</b><br><span class="small muted">{{ $b[1] }}</span></span></label>
+            @endforeach</div>
+            <p class="small muted mt-2 mb-0">Badges do not change any score; switching one off only hides it.</p></div>
         <div><button class="btn btn-primary">Save settings</button></div>
     </form>
 

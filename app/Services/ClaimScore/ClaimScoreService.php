@@ -73,6 +73,7 @@ class ClaimScoreService
             'params' => array_map(fn ($p) => $p[4], self::PARAMS),
             'peer' => 'dept', 'min_claims' => 5, 'visibility' => 'top', 'dup_penalty' => 50,
             'levels' => ['Platinum' => 900, 'Gold' => 800, 'Silver' => 650, 'Bronze' => 500],
+            'badges' => array_fill_keys(array_keys(self::BADGES), true),   // point 165: each badge on / off
         ];
     }
 
@@ -501,21 +502,43 @@ class ClaimScoreService
         return array_slice($out, 0, $limit);
     }
 
+    /**
+     * Point 165 (19 Dec 2026): the badges, by key: name, rule, and the drawing slot (icon / colour) on the web and app
+     * screens. Each can be switched off on Claim Score Settings (Super Admin); a switched-off badge is not shown and
+     * not counted ("x of y earned"). 'Right first time' was removed (point 165) - it gave no score, so no score changes.
+     */
+    public const BADGES = [
+        'same_day' => ['Same-day uploader', 'Upload speed 4.6★ or better', 0],
+        'quick_courier' => ['Quick courier', 'Hard copy speed 4.5★ or better', 1],
+        'clean_record' => ['Clean record', 'No late bill, duplicate or odometer flag', 3],
+        'three_on_time' => ['Three on time', '3 months in a row by the deadline', 4],
+        'six_on_time' => ['Six on time', '6 months in a row by the deadline', 5],
+        'top_10' => ['Top 10%', 'In the top tenth of your department', 6],
+    ];
+
     public function badges(array $r): array
     {
         $x = $r['x'];
         $top = ! empty($r['rank']) && $r['rank'] <= max(1, (int) ceil(($r['of'] ?? 1) * .1));
-        $list = [
-            ['Same-day uploader', 'Upload speed 4.6★ or better', ($x['t1'] ?? 0) >= 4.6, ($x['t1'] ?? 1) / 4.6],
-            ['Quick courier', 'Hard copy speed 4.5★ or better', ($x['t3'] ?? 0) >= 4.5, ($x['t3'] ?? 1) / 4.5],
-            ['Right first time', 'No claim returned, no punching dispute', empty($x['ret']) && empty($x['inc']), ($r['pil']['acc'] ?? 0) / 100],
-            ['Clean record', 'No late bill, duplicate or odometer flag', empty($x['late']) && empty($x['odo']) && empty($x['dup']), ($r['pil']['comp'] ?? 0) / 100],
-            ['Three on time', '3 months in a row by the deadline', $r['streak'] >= 3, $r['streak'] / 3],
-            ['Six on time', '6 months in a row by the deadline', $r['streak'] >= 6, $r['streak'] / 6],
-            ['Top 10%', 'In the top tenth of your department', $top, ! empty($r['rank']) ? min(1, ceil(($r['of'] ?? 1) * .1) / $r['rank']) : 0],
+        $test = [
+            'same_day' => [($x['t1'] ?? 0) >= 4.6, ($x['t1'] ?? 1) / 4.6],
+            'quick_courier' => [($x['t3'] ?? 0) >= 4.5, ($x['t3'] ?? 1) / 4.5],
+            'clean_record' => [empty($x['late']) && empty($x['odo']) && empty($x['dup']), ($r['pil']['comp'] ?? 0) / 100],
+            'three_on_time' => [$r['streak'] >= 3, $r['streak'] / 3],
+            'six_on_time' => [$r['streak'] >= 6, $r['streak'] / 6],
+            'top_10' => [$top, ! empty($r['rank']) ? min(1, ceil(($r['of'] ?? 1) * .1) / $r['rank']) : 0],
         ];
+        $on = $this->settings()['badges'] ?? [];
+        $out = [];
+        foreach (self::BADGES as $k => [$name, $rule, $slot]) {
+            if (array_key_exists($k, $on) && ! $on[$k]) {
+                continue;   // switched off on Claim Score Settings
+            }
+            [$earned, $pct] = $test[$k];
+            $out[] = ['k' => $k, 'ix' => $slot, 'n' => $name, 'd' => $rule, 'on' => (bool) $earned, 'pct' => (int) round(min(1, max(0, $pct)) * 100)];
+        }
 
-        return array_map(fn ($b) => ['n' => $b[0], 'd' => $b[1], 'on' => (bool) $b[2], 'pct' => (int) round(min(1, max(0, $b[3])) * 100)], $list);
+        return $out;
     }
 
     // ---------------------------------------------------------------- team

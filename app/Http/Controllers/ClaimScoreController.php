@@ -312,6 +312,7 @@ class ClaimScoreController extends Controller
             'params' => 'nullable|array', 'peer' => 'required|in:dept,deptband,band,company',
             'min_claims' => 'required|integer|min:0|max:100', 'visibility' => 'required|in:top,all,none',
             'dup_penalty' => 'required|integer|min:0|max:500', 'levels' => 'required|array', 'levels.*' => 'integer|min:0|max:1000',
+            'badges' => 'nullable|array',
         ]);
         if (array_sum($v['weights']) !== 100) {
             return back()->withInput()->with('error', 'The four weights must add up to 100 (now '.array_sum($v['weights']).').');
@@ -319,7 +320,9 @@ class ClaimScoreController extends Controller
         $new = ['weights' => array_intersect_key(array_map('intval', $v['weights']), ClaimScoreService::PILLARS),
             'params' => array_map(fn ($k) => isset($v['params'][$k]), array_combine(array_keys(ClaimScoreService::PARAMS), array_keys(ClaimScoreService::PARAMS))),
             'peer' => $v['peer'], 'min_claims' => (int) $v['min_claims'], 'visibility' => $v['visibility'], 'dup_penalty' => (int) $v['dup_penalty'],
-            'levels' => array_intersect_key(array_map('intval', $v['levels']), ['Platinum' => 1, 'Gold' => 1, 'Silver' => 1, 'Bronze' => 1])];
+            'levels' => array_intersect_key(array_map('intval', $v['levels']), ['Platinum' => 1, 'Gold' => 1, 'Silver' => 1, 'Bronze' => 1]),
+            // point 165: badge on / off (an unticked badge is off)
+            'badges' => array_map(fn ($k) => isset($v['badges'][$k]), array_combine(array_keys(ClaimScoreService::BADGES), array_keys(ClaimScoreService::BADGES)))];
         $co = (int) session('company_id', 1);
         $old = $this->svc()->settings();
         $db = DB::connection('expense');
