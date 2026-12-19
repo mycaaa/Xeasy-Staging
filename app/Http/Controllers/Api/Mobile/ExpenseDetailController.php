@@ -706,6 +706,94 @@ class ExpenseDetailController extends BaseMobileController
     }
 
     /**
+     * OYC-ASST-01: the employee's vehicle plan exactly as the old VehicleRunning API worked it out (api common.php):
+     * policies 1, 2, 5, 7 (4-wheeler, age-based rates) and 12 (Own Your Car) offer 'with assistance' except grades
+     * 67, 68, 69; the rates come from the policy table of the employee's grade (Fn columns), by vehicle age for 1/2/5/7.
+     * Read only.
+     */
+    private function vehiclePlan(array $el, int $empId, int $yearId, int $comId, string $expenseConn, string $hrimsConn): array
+    {
+        $out = ['policy' => '', 'policy_name' => '', 'plan' => '', 'max_km' => '', 'with_ass' => 'No', 'rate' => '0', 'reduce_rate' => '0',
+            'rate_vdriv' => '0', 'reduce_rate_vdriv' => '0', 'grade' => ''];
+        $num = fn ($v) => preg_replace('/[^0-9.]/', '', (string) ($v ?? ''));
+        try {
+            $vp = (int) ($el['VehiclePolicy'] ?? 0);
+            // the old API used the earlier policy for years before 2025-26 (VNR year id 6 and below)
+            $from = (string) DB::connection($expenseConn)->table('financialyear')->where('YearId', $yearId)->value('FromDate');
+            if ($from !== '' && $from < '2025-04-01' && (int) ($el['old_VehiclePolicy'] ?? 0) > 0) {
+                $vp = (int) $el['old_VehiclePolicy'];
+            }
+            $out['policy'] = (string) $vp;
+            if ((int) ($el['VehiclePolicy'] ?? 0) <= 0 || $vp <= 0) {
+                return $out;
+            }
+            $out['policy_name'] = (string) DB::connection($hrimsConn)->table('hrm_master_eligibility_policy')->where('PolicyId', (int) $el['VehiclePolicy'])->value('PolicyName');
+            $gradeId = (int) ($el['GradeId'] ?? 0);
+            $r = (array) (DB::connection($hrimsConn)->table('hrm_master_eligibility_policy_tbl'.$vp)->where('GradeId', $gradeId)->first() ?? []);
+            $f = fn (int $n) => $num($r['Fn'.$n] ?? '');
+            $vType = 0;
+            $maxKm = '';
+            if (in_array($vp, [3, 4, 6, 8, 9, 10, 11, 13], true)) {
+                $vType = in_array($vp, [3, 8, 9, 10], true) ? 2 : 4;
+                if (in_array($vp, [4, 11], true)) {
+                    $maxKm = ($r['Fn8'] ?? '') !== '' ? $f(8) : (($r['Fn32'] ?? '') !== '' ? $f(32) : '');
+                } elseif (($r['Fn9'] ?? '') !== '') {
+                    $maxKm = preg_replace('/[^0-9]/', '', (string) $r['Fn9']);
+                }
+            } elseif (in_array($vp, [1, 2, 5, 7, 12], true)) {
+                $out['grade'] = (string) $gradeId;
+                $out['with_ass'] = in_array($gradeId, [67, 68, 69], true) ? 'No' : 'Yes';
+                $vType = 4;
+                if ($vp === 12) {
+                    [$out['rate'], $out['reduce_rate'], $out['rate_vdriv'], $out['reduce_rate_vdriv']] = [$f(6), $f(37), $f(34), $f(38)];
+                    $maxKm = $f(32);
+                } else {
+                    $veh = DB::connection($expenseConn)->table('employee_vehicle')->where('EmpCode', (string) ($el['EmpCode'] ?? ''))
+                        ->where('Company', $comId)->where('Status', 'A')->first();
+                    $oldNew = (string) ($veh->OldNew ?? '');
+                    $pd = (string) ($veh->PurchaseDate ?? '');
+                    $age = ($pd !== '' && $pd > '1971-01-01') ? ((float) date('Y.m') - (float) date('Y.m', strtotime($pd))) : 0.0;
+                    $cols = null;
+                    if ($oldNew === 'old') {
+                        $cols = $age <= 2 ? [19, 27, 21, 29] : ($age <= 5 ? [20, 28, 22, 30] : [19, 19, 19, 19]);
+                    } elseif ($oldNew === 'new') {
+                        $cols = $age <= 3 ? [15, 23, 17, 25] : ($age <= 7 ? [16, 24, 18, 26] : [15, 15, 15, 15]);
+                    }
+                    if ($cols) {
+                        [$out['rate'], $out['reduce_rate'], $out['rate_vdriv'], $out['reduce_rate_vdriv']] = array_map($f, $cols);
+                    }
+                    if (($r['Fn8'] ?? '') !== '') {
+                        $maxKm = $f(8);
+                    }
+                    if (($r['Fn9'] ?? '') !== '') {
+                        $maxKm = $f(9);
+                    }
+                }
+            }
+            if ($vType === 2) {
+                [$out['plan'], $out['max_km']] = ['Monthly', (string) $maxKm];
+            } elseif ($vType === 4) {
+                if (in_array($vp, [6, 11], true)) {
+                    [$out['plan'], $out['max_km']] = ['Monthly', (string) $maxKm];
+                } else {
+                    $out['plan'] = 'Yearly';
+                    $out['max_km'] = in_array($vp, [4, 12], true) ? (string) $maxKm : (string) ((float) ($maxKm ?: 0) * 12);
+                }
+            }
+            if ($empId === 11) {
+                $out['reduce_rate_vdriv'] = '12.5';   // as the old API had it for this one employee
+            }
+            foreach (['rate', 'reduce_rate', 'rate_vdriv', 'reduce_rate_vdriv'] as $k) {
+                $out[$k] = $out[$k] === '' ? '0' : (string) $out[$k];
+            }
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('OYC-ASST-01 vehicle plan: '.$e->getMessage(), ['emp' => $empId]);
+        }
+
+        return $out;
+    }
+
+    /**
      * Get vehicle running KM details for an employee for a given month.
      * Simplified version of legacy 300+ line VehicleRunning endpoint.
      */
@@ -757,6 +845,11 @@ class ExpenseDetailController extends BaseMobileController
                  ORDER BY BillDate ASC",
                 [$month, $empId]
             );
+
+            // OYC-ASST-01 (19 Dec 2026): the vehicle plan (with-assistance option, rates, yearly / monthly km) as the old
+            // VehicleRunning API sent it - this reply had With_ass 'No' and rates '0' fixed, so the app's 'With Ast.'
+            // box on Running KM was gone for 4-wheeler / Own Your Car policy employees
+            $plan = $this->vehiclePlan($empEligibility, $empId, $yearId, $comId, $expenseConn, $hrimsConn);
 
             // 3. Build items with correct keys matching Flutter model
             $items = [];
@@ -828,17 +921,18 @@ class ExpenseDetailController extends BaseMobileController
                 'data' => [
                     'items' => $items,
                     'activity' => $activity,
-                    'Vehicle_policy' => (string) $vehiclePolicy,
-                    'Vehicle_policy_id' => (string) $vehiclePolicy,
-                    'Plan' => '',
-                    'Max_km' => '',
+                    'Vehicle_policy' => (string) ($plan['policy_name'] ?: $vehiclePolicy),
+                    'Vehicle_policy_id' => (string) $plan['policy'],
+                    'Plan' => $plan['plan'],
+                    'Max_km' => $plan['max_km'],
                     'monthly_total_km' => (string) $totalKm,
                     'yearly_total_km' => $yearlyTotalKm,
-                    'With_ass' => 'No',
-                    'Rate' => '0',
-                    'ReduceRate' => '0',
-                    'Rate_VDriv' => '0',
-                    'ReduceRate_VDriv' => '0',
+                    'With_ass' => $plan['with_ass'],
+                    'Rate' => $plan['rate'],
+                    'ReduceRate' => $plan['reduce_rate'],
+                    'Rate_VDriv' => $plan['rate_vdriv'],
+                    'ReduceRate_VDriv' => $plan['reduce_rate_vdriv'],
+                    'grade' => $plan['grade'],
                 ],
             ]);
 
