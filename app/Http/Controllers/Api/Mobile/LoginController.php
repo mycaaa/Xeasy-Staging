@@ -265,11 +265,24 @@ class LoginController extends BaseMobileController
                                     AND e.EmpStatus != 'De' AND e.CompanyId = 3 LIMIT 1", [$employeeId]);
         $NrRep = !empty($sNr) ? "Y" : "N";
 
+        // PHOTO-SELF-01 (19 Dec 2026): the photo address again, so app 1.10.8+ can refresh the photo it saved at sign-in
+        // (older apps ignore the extra field)
+        $profileImg = '';
+        try {
+            $pe = DB::connection($hrimsConn)->selectOne("SELECT EmpCode, CompanyId FROM hrm_employee WHERE EmployeeID = ?", [$employeeId]);
+            if ($pe && trim((string) $pe->EmpCode) !== '') {
+                $profileImg = \App\Support\EmployeePhoto::url((string) $pe->EmpCode, (int) ($pe->CompanyId ?: 1));
+            }
+        } catch (\Throwable $e) {
+            $profileImg = '';
+        }
+
         return response()->json([
             "Code"              => "300",
             "Role"              => $role,
             "Reporting_VESS"    => $VVRep,
             "Reporting_NURSURY" => $NrRep,
+            "ProfileImg"        => $profileImg,
         ]);
     }
 }
