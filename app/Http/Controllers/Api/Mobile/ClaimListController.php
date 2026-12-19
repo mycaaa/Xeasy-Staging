@@ -195,13 +195,13 @@ class ClaimListController extends BaseMobileController
                 foreach ($rowArr as $key => $value) {
                     if (is_null($value)) {
                         // D-09: zero dates are NULL now; the app still gets 1970-01-01 ("no date") for date columns
-                        $rowArr[$key] = stripos((string) $key, 'date') !== false ? '1970-01-01' : '';
+                        $rowArr[$key] = stripos((string) $key, 'date') !== false ? '0000-00-00' : '';
                     } else {
                         $strVal = (string) $value;
                         if ($strVal === '0000-00-00') {
-                            $rowArr[$key] = '1970-01-01';
+                            $rowArr[$key] = '0000-00-00';
                         } elseif ($strVal === '0000-00-00 00:00:00') {
-                            $rowArr[$key] = '1970-01-01 00:00:00';
+                            $rowArr[$key] = '0000-00-00 00:00:00';
                         } else {
                             $rowArr[$key] = $strVal;
                         }
@@ -618,10 +618,10 @@ class ClaimListController extends BaseMobileController
             $rowArr = (array) $row;
             foreach ($rowArr as $key => $value) {
                 if (is_null($value)) {
-                    $rowArr[$key] = stripos((string) $key, 'date') !== false ? '1970-01-01' : '';
+                    $rowArr[$key] = stripos((string) $key, 'date') !== false ? '0000-00-00' : '';
                 } else {
                     $strVal = (string) $value;
-                    $rowArr[$key] = $strVal === '0000-00-00' ? '1970-01-01' : ($strVal === '0000-00-00 00:00:00' ? '1970-01-01 00:00:00' : $strVal);
+                    $rowArr[$key] = $strVal === '0000-00-00' ? '0000-00-00' : ($strVal === '0000-00-00 00:00:00' ? '0000-00-00 00:00:00' : $strVal);
                 }
             }
             $out[] = $rowArr;

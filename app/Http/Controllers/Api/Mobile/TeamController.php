@@ -678,6 +678,8 @@ class TeamController extends BaseMobileController
                 $a[$k] = $k === 'DayWiseDetails' ? array_map(fn ($d) => $this->appSafe((array) $d, $ename), $v) : $v;
             } elseif (in_array($k, $amounts, true) && ($v === null || $v === '')) {
                 $a[$k] = '0';
+            } elseif (stripos((string) $k, 'date') !== false && ($v === null || $v === '' || str_starts_with((string) $v, '1970-01-01'))) {
+                $a[$k] = '0000-00-00';   // DATE-1970-01 (point 176): the app's stage screens read 0000-00-00 as "no date"
             } elseif (is_int($v) || is_float($v)) {
                 $a[$k] = (string) $v;
             }

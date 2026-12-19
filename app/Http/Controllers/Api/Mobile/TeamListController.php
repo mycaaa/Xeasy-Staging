@@ -121,7 +121,7 @@ class TeamListController extends BaseMobileController
                         $stringified[$key] = array_map(function ($v) { return $v === null ? '' : (string) $v; }, $value);
                     } elseif (is_null($value)) {
                         if (in_array($key, $dateFields)) {
-                            $stringified[$key] = '1970-01-01';
+                            $stringified[$key] = '0000-00-00';
                         } elseif (in_array($key, $amountFields)) {
                             $stringified[$key] = '0';
                         } else {
@@ -129,13 +129,13 @@ class TeamListController extends BaseMobileController
                         }
                     } else {
                         $strVal = (string) $value;
-                        // D-09: the app reads 1970-01-01 as "no date"; '' stays '' unless the key is a date field (below)
+                        // DATE-1970-01 (point 176): the app's stage screens read 0000-00-00 as "no date" (1970-01-01 showed as 01/01/1970)
                         if ($strVal === '0000-00-00') {
-                            $strVal = '1970-01-01';
+                            $strVal = '0000-00-00';
                         } elseif ($strVal === '0000-00-00 00:00:00') {
-                            $strVal = '1970-01-01 00:00:00';
+                            $strVal = '0000-00-00 00:00:00';
                         } elseif ($strVal === '' && in_array($key, $dateFields)) {
-                            $strVal = '1970-01-01';
+                            $strVal = '0000-00-00';
                         } elseif ($strVal === '' && in_array($key, $amountFields)) {
                             $strVal = '0';
                         }
@@ -301,11 +301,11 @@ class TeamListController extends BaseMobileController
                         $stringified[$key] = in_array($key, $amountFields) ? '0' : '';
                     } else {
                         $strVal = (string) $value;
-                        // D-09: the app reads 1970-01-01 as "no date"; '' stays '' unless the key is a date field (below)
+                        // DATE-1970-01 (point 176): the app's stage screens read 0000-00-00 as "no date" (1970-01-01 showed as 01/01/1970)
                         if ($strVal === '0000-00-00') {
-                            $strVal = '1970-01-01';
+                            $strVal = '0000-00-00';
                         } elseif ($strVal === '0000-00-00 00:00:00') {
-                            $strVal = '1970-01-01 00:00:00';
+                            $strVal = '0000-00-00 00:00:00';
                         } elseif ($strVal === '' && in_array($key, $amountFields)) {
                             $strVal = '0';
                         }
