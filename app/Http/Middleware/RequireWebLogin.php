@@ -36,6 +36,25 @@ class RequireWebLogin
     public function handle(Request $request, Closure $next): Response
     {
         if (Auth::guard('web')->check()) {
+            // SESSION-HALF-01 (19 Dec 2026): signed in by the 'remember me' cookie after the session expired, the user
+            // is known but the login's session values (company, year, role, employee details) are missing - pages
+            // then read the wrong database ('y_expenseclaims', 'xeasy.hrm_employee') and showed 'Database update
+            // needed' or 'Server Error'. Such a half session is ended and the user signs in again normally.
+            if (! $request->session()->has('company_id') || ! $request->session()->has('year_id') || ! $request->session()->has('authenticated')) {
+                $path0 = trim($request->path(), '/');
+                if (! in_array($path0 === '' ? '/' : $path0, ['login', 'xeasy_login', 'logout'], true)) {
+                    \Illuminate\Support\Facades\Log::info('SESSION-HALF-01: session without company / year - signed out to sign in again', ['user' => Auth::id(), 'path' => $path0]);
+                    Auth::guard('web')->logout();
+                    $request->session()->invalidate();
+                    $request->session()->regenerateToken();
+                    if ($request->expectsJson() || $request->ajax()) {
+                        return response()->json(['success' => false, 'message' => 'Your session has expired. Please sign in again.'], 401);
+                    }
+
+                    return redirect()->guest(url('/login'))->with('error', 'Your session has expired. Please sign in again.');
+                }
+            }
+
             return $next($request);
         }
 
