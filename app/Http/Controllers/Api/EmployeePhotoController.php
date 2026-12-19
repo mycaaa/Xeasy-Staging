@@ -20,22 +20,43 @@ class EmployeePhotoController extends Controller
             abort(404);
         }
         $cacheRel = "photo-cache/{$cid}/{$ec}.jpg";
+        $missRel = "photo-cache/{$cid}/{$ec}.none";
         $local = Storage::disk('local');
         $bytes = null;
+        $type = 'image/jpeg';
         if ($local->exists($cacheRel) && (time() - $local->lastModified($cacheRel)) < 86400) {
             $bytes = $local->get($cacheRel);
+            $type = self::sniff($bytes);
+        } elseif ($local->exists($missRel) && (time() - $local->lastModified($missRel)) < 21600) {
+            $bytes = null;   // looked a few hours ago: no photo in HR
         } else {
             try {
                 $disk = self::photoDisk();
-                $path = "Employee_Image/{$cid}/{$ec}.jpg";
-                if ($disk && $disk->exists($path)) {
-                    $bytes = $disk->get($path);
+                $found = null;
+                // HR saves photos of VVNR / Nursery employees under the number only (V2583 -> 2583.jpg; HRIMS strips V, N, G)
+                $codes = array_values(array_unique(array_filter([$ec, preg_replace('/[^0-9]/', '', $ec)])));
+                foreach ($codes as $code) {
+                    foreach (['jpg', 'jpeg', 'png', 'JPG'] as $ext) {
+                        $path = "Employee_Image/{$cid}/{$code}.{$ext}";
+                        if ($disk && $disk->exists($path)) {
+                            $found = $path;
+                            break 2;
+                        }
+                    }
+                }
+                if ($found) {
+                    $bytes = $disk->get($found);
+                    $type = self::sniff($bytes);
                     $local->put($cacheRel, $bytes);
+                    $local->delete($missRel);
+                } elseif ($disk) {
+                    $local->put($missRel, '');
                 }
             } catch (\Throwable $e) {
                 Log::warning('PHOTO-SELF-01: '.$e->getMessage());
                 if ($local->exists($cacheRel)) {
                     $bytes = $local->get($cacheRel);   // store unreachable: an older copy is better than none
+                    $type = self::sniff($bytes);
                 }
             }
         }
@@ -44,10 +65,15 @@ class EmployeePhotoController extends Controller
         }
 
         return response($bytes, 200, [
-            'Content-Type' => 'image/jpeg',
+            'Content-Type' => $type,
             'Cache-Control' => 'private, max-age=86400',
             'X-Content-Type-Options' => 'nosniff',
         ]);
+    }
+
+    private static function sniff(string $bytes): string
+    {
+        return str_starts_with($bytes, "\x89PNG") ? 'image/png' : 'image/jpeg';
     }
 
     /** The HR photo store: the s3 disk's account, the HR bucket (config app.employee_photo_bucket). */
