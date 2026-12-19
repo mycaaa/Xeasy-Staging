@@ -34,7 +34,14 @@ class OdometerAuditController extends Controller
         }
         $years = OdometerAudit::years((string) (session('expense_connection') ?: 'expense'), (int) session('year_id'));
 
-        $all = $empId === -1 ? [] : OdometerAudit::run($companies, $years, $month ?: null, $empId ?: null);
+        // SCREEN-SPEED-19D: the checks read every odometer claim of the year (7-9 s); the result is kept 10 minutes, so
+        // paging, filters and the CSV export are instant. 'Refresh' (refresh=1) runs it again.
+        $cacheKey = 'odo-audit:'.md5(json_encode([$companies, $years, $month, $empId]));
+        if ($request->boolean('refresh')) {
+            \Illuminate\Support\Facades\Cache::forget($cacheKey);
+        }
+        $all = $empId === -1 ? [] : \Illuminate\Support\Facades\Cache::remember($cacheKey, 600,
+            fn () => OdometerAudit::run($companies, $years, $month ?: null, $empId ?: null));
         $cards = array_fill_keys(array_keys(OdometerAudit::TYPES), 0);
         foreach ($all as $r) {
             $cards[$r['type']]++;

@@ -55,6 +55,7 @@
         </div>
         <div class="col-6 col-md-2 d-flex gap-1">
             <button class="btn btn-sm btn-primary flex-fill"><i class="ri-search-line"></i> Show</button>
+            <a class="btn btn-sm btn-outline-secondary" href="{{ $q(['refresh' => 1, 'page' => 1]) }}" title="Run the checks again (results are kept for 10 minutes)"><i class="ri-refresh-line"></i></a>
             <a class="btn btn-sm btn-outline-success" href="{{ $q(['export' => 'csv']) }}" title="Download these exceptions (opens in Excel)"><i class="ri-file-excel-2-line"></i></a>
         </div>
     </form>
